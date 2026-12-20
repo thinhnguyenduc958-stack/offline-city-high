@@ -1,0 +1,6 @@
+{
+  "name": "Office City 3D",
+  "description": "Mô phỏng thành phố doanh nghiệp 3D tương tác theo phong cách isometric với năm phân khu chức năng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
