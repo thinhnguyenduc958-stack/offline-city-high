@@ -171,3 +171,27 @@ export function pullCameraOutOfBuildings(
   }
   return [desiredX, Math.max(1.1, desiredY), desiredZ];
 }
+
+export const SHOWROOM_INTERIOR_COLLIDERS: AABBCollider[] = [
+  // Reception desk obstacle at origin offset (0, 0, -140)
+  { id: 'sr-desk', minX: -1.65, maxX: 2.05, minZ: -137.75, maxZ: -136.75, height: 1.4 },
+  // 5 turntable vehicle footprint blockers
+  { id: 'sr-car-sedan', minX: -10.3, maxX: -6.1, minZ: -145.0, maxZ: -140.6, height: 1.8 },
+  { id: 'sr-car-suv', minX: -4.7, maxX: -0.5, minZ: -146.4, maxZ: -142.0, height: 2.0 },
+  { id: 'sr-car-sport', minX: 1.3, maxX: 5.5, minZ: -146.4, maxZ: -142.0, height: 1.6 },
+  { id: 'sr-car-luxury', minX: 6.5, maxX: 10.7, minZ: -144.6, maxZ: -140.2, height: 1.8 },
+  { id: 'sr-car-ev', minX: -10.3, maxX: -6.1, minZ: -138.6, maxZ: -134.2, height: 1.8 },
+];
+
+export function resolveShowroomCollisions(
+  x: number,
+  z: number,
+  radius = 0.42,
+): { x: number; z: number; hit: boolean } {
+  let rx = Math.max(-12.5, Math.min(12.5, x));
+  let rz = Math.max(-148.2, Math.min(-131.5, z));
+  let hit = rx !== x || rz !== z;
+  const resolved = resolvePlayerCollisions(rx, rz, radius, SHOWROOM_INTERIOR_COLLIDERS, 220);
+  return { x: resolved.x, z: resolved.z, hit: hit || resolved.hit };
+}
+

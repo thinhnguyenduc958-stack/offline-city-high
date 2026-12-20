@@ -151,6 +151,22 @@ export const NPCS: NPCDefinition[] = [
     ],
   },
   {
+    id: 'npc-showroom-sales',
+    name: 'Nhân viên showroom',
+    role: 'Tư vấn bán hàng ô tô',
+    districtId: 'commercial',
+    shirtColor: '#0284c7',
+    pantsColor: '#0f172a',
+    hairColor: '#1f1a17',
+    skinColor: '#f1c7aa',
+    waypoints: [[-38.5, 21.8]],
+    speed: 0,
+    waitSeconds: 99,
+    greetings: [
+      'Chào mừng bạn đến với Auto Showroom! Bạn đang tìm kiếm mẫu xe nào?',
+    ],
+  },
+  {
     id: 'npc-resident',
     name: 'Bạn Trang',
     role: 'Cư dân công viên',

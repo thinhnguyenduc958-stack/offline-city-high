@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Backpack,
   Briefcase,
+  Car,
   CheckCircle2,
   Landmark,
   MapPin,
@@ -15,12 +16,19 @@ import {
 } from 'lucide-react';
 import { DISTRICTS } from '../../data/districts';
 import { NPCS } from '../../data/npcData';
-import { JOB_ROLES } from '../data/worldCatalogData';
+import {
+  JOB_ROLES,
+  SHOWROOM_DELIVERY_POS,
+  SHOWROOM_ENTRANCE_POS,
+  VEHICLE_CATEGORY_LABELS,
+  VEHICLES_CATALOG,
+} from '../data/worldCatalogData';
 import { getNpcScheduleHint } from '../systems/ProgressionSystem';
 import type { JobRole, SmartphoneApp } from '../types/gameTypes';
 import { useCityStore } from '../../store/cityStore';
 import { useGameStore } from '../../store/gameStore';
 import { formatGameTime, formatNumberVi } from '../../utils/cityLogic';
+import { VehiclePreview3D } from './VehiclePreview3D';
 
 export function SmartphoneModal() {
   const app = useGameStore((s) => s.smartphoneApp);
@@ -45,6 +53,15 @@ export function SmartphoneModal() {
 
   const quests = useGameStore((s) => s.quests);
   const inventory = useGameStore((s) => s.inventory);
+  const ownedVehicles = useGameStore((s) => s.ownedVehicles);
+  const activeVehicleId = useGameStore((s) => s.activeVehicleId);
+  const pendingDeliveryVehicleId = useGameStore((s) => s.pendingDeliveryVehicleId);
+  const inShowroomInterior = useGameStore((s) => s.inShowroomInterior);
+  const selectActiveVehicle = useGameStore((s) => s.selectActiveVehicle);
+  const summonVehicle = useGameStore((s) => s.summonVehicle);
+  const deliverVehicleToLot = useGameStore((s) => s.deliverVehicleToLot);
+  const payImpoundFee = useGameStore((s) => s.payImpoundFee);
+  const clearStolenFlag = useGameStore((s) => s.clearStolenFlag);
   const setWaypoint = useGameStore((s) => s.setWaypoint);
   const gameTimeMinutes = useCityStore((s) => s.gameTimeMinutes);
   const hour = Math.floor((((gameTimeMinutes % 1440) + 1440) % 1440) / 60);
@@ -63,6 +80,7 @@ export function SmartphoneModal() {
     { id: 'messages', label: 'Tin nhắn', icon: MessageSquare, bg: 'bg-blue-500/20 text-blue-300', badge: unreadCount },
     { id: 'bank', label: 'Ngân hàng', icon: Landmark, bg: 'bg-amber-500/20 text-amber-300' },
     { id: 'career', label: 'Sự nghiệp', icon: Briefcase, bg: 'bg-indigo-500/20 text-indigo-300' },
+    { id: 'garage', label: 'Gara', icon: Car, bg: 'bg-cyan-500/20 text-cyan-300', badge: ownedVehicles.length || undefined },
     { id: 'quests', label: 'Nhiệm vụ', icon: Target, bg: 'bg-rose-500/20 text-rose-300' },
     { id: 'inventory', label: 'Túi đồ', icon: Backpack, bg: 'bg-teal-500/20 text-teal-300' },
     { id: 'settings', label: 'Cài đặt', icon: Settings, bg: 'bg-slate-500/20 text-slate-200' },
@@ -168,21 +186,46 @@ export function SmartphoneModal() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => openModal('shop')}
-                className="cursor-pointer rounded-xl bg-amber-400/15 py-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25"
-              >
-                Cửa hàng
-              </button>
-              <button
-                type="button"
-                onClick={() => openModal('garage')}
-                className="cursor-pointer rounded-xl bg-sky-400/15 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-400/25"
-              >
-                Showroom / Gara
-              </button>
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openModal('activities')}
+                  className="cursor-pointer rounded-xl bg-orange-500/15 py-1.5 text-[10px] font-bold text-orange-300 hover:bg-orange-500/25"
+                >
+                  Hoạt động
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('criminal')}
+                  className="cursor-pointer rounded-xl bg-purple-500/15 py-1.5 text-[10px] font-bold text-purple-300 hover:bg-purple-500/25"
+                >
+                  Hợp đồng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('factions')}
+                  className="cursor-pointer rounded-xl bg-emerald-500/15 py-1.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  Danh tiếng
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => openModal('shop')}
+                  className="cursor-pointer rounded-xl bg-amber-400/15 py-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25"
+                >
+                  Cửa hàng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openModal('dealership')}
+                  className="cursor-pointer rounded-xl bg-sky-400/15 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-400/25"
+                >
+                  Auto Showroom
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -473,6 +516,197 @@ export function SmartphoneModal() {
                   ))}
                 </div>
               </>
+            )}
+          </div>
+        )}
+
+        {app === 'garage' && (
+          <div className="space-y-3" data-testid="phone-garage-view">
+            {ownedVehicles.length === 0 ? (
+              <div className="rounded-xl border border-white/10 bg-slate-900 p-4 text-center">
+                <Car className="mx-auto h-8 w-8 text-slate-500" />
+                <div className="mt-2 text-xs font-bold text-white">Gara đang trống</div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Bạn chưa sở hữu xe nào. Hãy ghé Showroom ô tô tại Khu Thương Mại để chọn xe.
+                </p>
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWaypoint({
+                        x: SHOWROOM_ENTRANCE_POS[0],
+                        z: SHOWROOM_ENTRANCE_POS[1],
+                        label: 'Showroom ô tô',
+                      });
+                      closeModal();
+                    }}
+                    className="cursor-pointer rounded-lg bg-sky-500 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-sky-400"
+                  >
+                    Chỉ đường đến Showroom ô tô
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openModal('dealership')}
+                    className="cursor-pointer rounded-lg border border-white/15 bg-slate-800 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+                  >
+                    Xem danh mục xe
+                  </button>
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const selectedOwned =
+                  ownedVehicles.find((o) => o.vehicleId === activeVehicleId) ?? ownedVehicles[0];
+                const selectedSpec = VEHICLES_CATALOG.find((v) => v.id === selectedOwned.vehicleId);
+                return (
+                  <>
+                    {selectedSpec && (
+                      <div className="overflow-hidden rounded-xl border border-sky-400/25 bg-slate-900 p-2">
+                        <VehiclePreview3D
+                          category={selectedSpec.category}
+                          color={selectedOwned.color}
+                          width={284}
+                          height={128}
+                        />
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold text-white">{selectedSpec.name}</div>
+                            <div className="text-[10px] text-sky-300">
+                              {VEHICLE_CATEGORY_LABELS[selectedSpec.category]} · {selectedSpec.maxSpeed * 10} km/h
+                              {selectedSpec.powerHp ? ` · ${selectedSpec.powerHp} HP` : ''}
+                            </div>
+                          </div>
+                          {selectedOwned.isImpounded ? (
+                            <span className="shrink-0 rounded bg-rose-500/25 px-1.5 py-0.5 text-[9px] font-bold text-rose-300">
+                              Đang tạm giữ
+                            </span>
+                          ) : selectedOwned.isStolen ? (
+                            <span className="shrink-0 rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                              Xe bị đánh cắp
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                              Đã sở hữu
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1.5 grid grid-cols-2 gap-2 text-[10px] text-slate-300">
+                          <div>
+                            Nhiên liệu: <b className="text-sky-300">{selectedOwned.fuel}%</b>
+                          </div>
+                          <div>
+                            Độ bền: <b className="text-emerald-300">{selectedOwned.condition}%</b>
+                          </div>
+                        </div>
+                        {selectedOwned.isImpounded ? (
+                          <button
+                            type="button"
+                            onClick={() => payImpoundFee(selectedOwned.vehicleId)}
+                            className="mt-2 w-full cursor-pointer rounded-lg bg-rose-500 py-1.5 text-[10px] font-bold text-white hover:bg-rose-400"
+                          >
+                            Chuộc xe tại Cảnh Sát (350 đ)
+                          </button>
+                        ) : (
+                          <div className="mt-2 space-y-1.5">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                data-testid="phone-garage-summon"
+                                disabled={inShowroomInterior}
+                                onClick={() => {
+                                  selectActiveVehicle(selectedOwned.vehicleId);
+                                  summonVehicle();
+                                  closeModal();
+                                }}
+                                className={`rounded-lg py-1.5 text-[10px] font-bold ${
+                                  inShowroomInterior
+                                    ? 'cursor-not-allowed bg-slate-700 text-slate-400'
+                                    : 'cursor-pointer bg-amber-400 text-slate-950 hover:bg-amber-300'
+                                }`}
+                              >
+                                Gọi xe lại gần
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="phone-garage-deliver"
+                                onClick={() => {
+                                  deliverVehicleToLot(selectedOwned.vehicleId);
+                                  setWaypoint({
+                                    x: SHOWROOM_DELIVERY_POS[0],
+                                    z: SHOWROOM_DELIVERY_POS[2],
+                                    label: `Bãi giao xe · ${selectedSpec.name}`,
+                                  });
+                                }}
+                                className="cursor-pointer rounded-lg bg-sky-500 py-1.5 text-[10px] font-bold text-slate-950 hover:bg-sky-400"
+                              >
+                                Đưa ra bãi Showroom
+                              </button>
+                            </div>
+                            {selectedOwned.isStolen && (
+                              <button
+                                type="button"
+                                onClick={() => clearStolenFlag(selectedOwned.vehicleId)}
+                                className="w-full cursor-pointer rounded-lg bg-orange-500/20 py-1 text-[10px] font-bold text-orange-300 hover:bg-orange-500/30"
+                              >
+                                Đổi biển số hợp pháp hóa
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-200">
+                        Xe đã sở hữu ({ownedVehicles.length})
+                      </div>
+                      {ownedVehicles.map((owned) => {
+                        const spec = VEHICLES_CATALOG.find((v) => v.id === owned.vehicleId);
+                        if (!spec) return null;
+                        const isActive = owned.vehicleId === selectedOwned.vehicleId;
+                        const isPendingLot = pendingDeliveryVehicleId === owned.vehicleId;
+                        const statusText = owned.isImpounded
+                          ? 'Đang tạm giữ tại Cảnh Sát'
+                          : owned.isStolen
+                            ? 'Xe bị đánh cắp'
+                            : isPendingLot
+                              ? 'Đang chờ tại bãi giao xe'
+                              : isActive
+                                ? 'Đang chọn sử dụng'
+                                : owned.deliverySpot === 'dealership'
+                                  ? 'Tại bãi giao Showroom'
+                                  : 'Trong gara';
+                        return (
+                          <button
+                            key={owned.vehicleId}
+                            type="button"
+                            onClick={() => selectActiveVehicle(owned.vehicleId)}
+                            className={`flex w-full cursor-pointer items-center justify-between rounded-xl border p-2 text-left transition ${
+                              isActive
+                                ? 'border-sky-400/60 bg-sky-950/50'
+                                : 'border-white/10 bg-slate-900 hover:border-white/25'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className="h-4 w-4 shrink-0 rounded-full border border-white/30"
+                                style={{ backgroundColor: owned.color }}
+                              />
+                              <div className="min-w-0">
+                                <div className="truncate text-[11px] font-bold text-white">{spec.name}</div>
+                                <div className="truncate text-[9px] text-slate-400">{statusText}</div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300">
+                              {VEHICLE_CATEGORY_LABELS[spec.category]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()
             )}
           </div>
         )}

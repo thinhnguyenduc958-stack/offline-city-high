@@ -7,6 +7,7 @@ import { DistrictPanel } from './components/interface/DistrictPanel';
 import { TopBar } from './components/interface/TopBar';
 import { AchievementsModal, CreditsModal } from './game/ui/AchievementsCreditsModal';
 import { CharacterCreatorModal } from './game/ui/CharacterCreatorModal';
+import { DealershipModal } from './game/ui/DealershipModal';
 import { GameHUD } from './game/ui/GameHUD';
 import { InteractionModal } from './game/ui/InteractionModal';
 import { InventoryModal } from './game/ui/InventoryModal';
@@ -23,6 +24,14 @@ import {
   PropertyModal,
   ShopModal,
 } from './game/ui/ShopGaragePropertyModals';
+import {
+  ActivitiesModal,
+  ArrestOverlay,
+  CriminalMissionsModal,
+  FactionsModal,
+  LocationServiceModal,
+  TheftProgressBar,
+} from './game/ui/SandboxModals';
 import { SmartphoneModal } from './game/ui/SmartphoneModal';
 import { WorldMapModal } from './game/ui/WorldMapModal';
 import { useCityStore } from './store/cityStore';
@@ -112,6 +121,18 @@ export default function App() {
         return;
       }
 
+      if (e.code === 'KeyG' && !e.repeat) {
+        if (state.activeModal === 'activities') state.closeModal();
+        else state.openModal('activities');
+        return;
+      }
+
+      if (e.code === 'KeyQ' && !e.repeat) {
+        if (state.activeModal === 'factions') state.closeModal();
+        else state.openModal('factions');
+        return;
+      }
+
       if (e.code === 'KeyM' && !e.repeat) {
         if (state.viewMode === 'map') state.setViewMode('play');
         else if (state.activeModal === 'world_map') state.closeModal();
@@ -176,6 +197,7 @@ export default function App() {
         {activeModal === 'world_map' && <WorldMapModal />}
         {activeModal === 'shop' && <ShopModal />}
         {activeModal === 'garage' && <GarageModal />}
+        {activeModal === 'dealership' && <DealershipModal />}
         {activeModal === 'property' && <PropertyModal />}
         {activeModal === 'interior' && <InteriorModal />}
         {activeModal === 'progression' && <ProgressionModal />}
@@ -183,6 +205,14 @@ export default function App() {
         {activeModal === 'achievements' && <AchievementsModal />}
         {activeModal === 'credits' && <CreditsModal />}
         {activeModal === 'settings' && <SettingsModal />}
+
+        {/* V3 Sandbox Expansion Modals & Overlays */}
+        {activeModal === 'activities' && <ActivitiesModal />}
+        {activeModal === 'criminal' && <CriminalMissionsModal />}
+        {activeModal === 'factions' && <FactionsModal />}
+        {activeModal === 'location_service' && <LocationServiceModal />}
+        {gamePhase === 'playing' && <TheftProgressBar />}
+        <ArrestOverlay />
       </main>
     </div>
   );

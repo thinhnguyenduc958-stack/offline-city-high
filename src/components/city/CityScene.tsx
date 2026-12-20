@@ -11,7 +11,10 @@ import {
 import { NPCGroup } from '../../game/npc/NPC';
 import { Player } from '../../game/player/Player';
 import { PlayerController } from '../../game/player/PlayerController';
+import { AutoShowroomExterior } from '../../game/world/AutoShowroomExterior';
+import { AutoShowroomInterior } from '../../game/world/AutoShowroomInterior';
 import { DrivableVehicle } from '../../game/world/DrivableVehicle';
+import { SandboxWorld } from '../../game/world/SandboxWorld';
 import { WeatherAndSky } from '../../game/world/WeatherAndSky';
 import { useCityStore } from '../../store/cityStore';
 import { useGameStore } from '../../store/gameStore';
@@ -105,7 +108,14 @@ function CityWorld({ isSoftwareGl }: { isSoftwareGl: boolean }) {
   const rewardClaimed = useGameStore((s) => s.quest.rewardClaimed);
   const appearance = useGameStore((s) => s.appearance);
   const activeVehicleId = useGameStore((s) => s.activeVehicleId);
+  const inShowroomInterior = useGameStore((s) => s.inShowroomInterior);
+  const pendingDeliveryVehicleId = useGameStore((s) => s.pendingDeliveryVehicleId);
   const weather = useGameStore((s) => s.weather);
+  const wantedLevel = useGameStore((s) => s.wanted.level);
+  const activeActivityDefId = useGameStore((s) => s.activeActivity?.defId ?? null);
+  const trafficCount = useGameStore((s) => s.trafficVehicles.length);
+  const collectiblesCount = useGameStore((s) => s.collectiblesFound.length);
+  const activeLocationId = useGameStore((s) => s.activeLocationId);
 
   const isMapMode = gamePhase !== 'title' && gamePhase !== 'creator' && viewMode === 'map';
   const isPlayCamera = (gamePhase === 'playing' || gamePhase === 'paused') && viewMode === 'play';
@@ -134,7 +144,14 @@ function CityWorld({ isSoftwareGl }: { isSoftwareGl: boolean }) {
     rewardClaimed,
     appearance,
     activeVehicleId,
+    inShowroomInterior,
+    pendingDeliveryVehicleId,
     weather,
+    wantedLevel,
+    activeActivityDefId,
+    trafficCount,
+    collectiblesCount,
+    activeLocationId,
     invalidate,
   ]);
 
@@ -184,8 +201,11 @@ function CityWorld({ isSoftwareGl }: { isSoftwareGl: boolean }) {
         />
       ))}
 
-      {/* Playable open-world characters & drivable vehicle */}
+      {/* Playable open-world characters, Auto Showroom & drivable vehicle */}
+      <AutoShowroomExterior />
+      <AutoShowroomInterior />
       <NPCGroup isSoftwareGl={isSoftwareGl} />
+      <SandboxWorld />
       <DrivableVehicle />
       <Player isSoftwareGl={isSoftwareGl} />
       <PlayerController isSoftwareGl={isSoftwareGl} />

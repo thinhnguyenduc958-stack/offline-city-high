@@ -1,3 +1,6 @@
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
+import { VehicleModel3D } from '../../game/world/VehicleModel3D';
 import type { BuildingVariant } from '../../types/city';
 import type { CityTextures } from '../../utils/textures';
 
@@ -18,6 +21,35 @@ export function BuildingArchitecture({
 }: BuildingArchitectureProps) {
   const emissiveTint = isSelected ? accentColor : isHovered ? '#4a90d9' : '#000000';
   const emissiveStrength = isSelected ? 0.22 : isHovered ? 0.08 : 0;
+
+  const showroomSignTex = useMemo(() => {
+    if (variant !== 'auto_dealership') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, canvas.height - 12, canvas.width, 12);
+      ctx.font = 'bold 68px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('AUTO SHOWROOM', canvas.width / 2, canvas.height / 2 - 4);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }, [variant]);
+
+  useEffect(() => {
+    return () => {
+      showroomSignTex?.dispose();
+    };
+  }, [showroomSignTex]);
 
   switch (variant) {
     /* =====================================================================
@@ -1146,6 +1178,153 @@ export function BuildingArchitecture({
             <boxGeometry args={[4.8, 0.24, 1.2]} />
             <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.5} />
           </mesh>
+        </group>
+      );
+
+    /* =====================================================================
+     * AUTO SHOWROOM — Modern Glass Dealership with Visible Cars & LED Sign
+     * ===================================================================== */
+    case 'auto_dealership':
+      return (
+        <group>
+          {/* Interior polished terrazzo floor visible through glass */}
+          <mesh position={[0, 0.08, 0]} receiveShadow>
+            <boxGeometry args={[15.4, 0.16, 6.2]} />
+            <meshStandardMaterial color="#273242" roughness={0.28} metalness={0.22} />
+          </mesh>
+
+          {/* Back solid architectural feature wall (south side facing restaurant) */}
+          <mesh position={[0, 2.35, 3.1]} castShadow receiveShadow>
+            <boxGeometry args={[15.6, 4.7, 0.36]} />
+            <meshStandardMaterial
+              color="#1e293b"
+              roughness={0.52}
+              metalness={0.3}
+              emissive={emissiveTint}
+              emissiveIntensity={emissiveStrength}
+            />
+          </mesh>
+          {/* Side accent stone wing on West end */}
+          <mesh position={[-7.65, 2.35, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.42, 4.7, 6.45]} />
+            <meshStandardMaterial color="#334155" roughness={0.55} metalness={0.25} />
+          </mesh>
+          {/* East side wall with showroom glass window */}
+          <mesh position={[7.65, 2.35, 1.8]} castShadow>
+            <boxGeometry args={[0.38, 4.7, 2.8]} />
+            <meshStandardMaterial color="#334155" roughness={0.52} />
+          </mesh>
+
+          {/* 3 clearly visible display vehicles inside behind the glass windows */}
+          <group position={[-4.5, 0.16, 0.1]} rotation={[0, 0.35, 0]} scale={[0.92, 0.92, 0.92]}>
+            <VehicleModel3D category="sport" color="#dc2626" headlightsOn castShadow={false} />
+          </group>
+          <group position={[0, 0.16, 0.25]} rotation={[0, 0.05, 0]} scale={[0.92, 0.92, 0.92]}>
+            <VehicleModel3D category="luxury" color="#f59e0b" headlightsOn castShadow={false} />
+          </group>
+          <group position={[4.5, 0.16, 0.1]} rotation={[0, -0.35, 0]} scale={[0.92, 0.92, 0.92]}>
+            <VehicleModel3D category="ev" color="#0ea5e9" headlightsOn castShadow={false} />
+          </group>
+
+          {/* Interior warm ceiling lighting strip */}
+          <mesh position={[0, 4.45, 0]}>
+            <boxGeometry args={[12.8, 0.12, 1.8]} />
+            <meshStandardMaterial color="#f8fafc" emissive="#e0f2fe" emissiveIntensity={1.1} />
+          </mesh>
+
+          {/* Transparent glass curtain wall facing North boulevard (Z = -3.1) */}
+          <mesh position={[-4.4, 2.25, -3.1]}>
+            <boxGeometry args={[6.4, 4.3, 0.12]} />
+            <meshPhysicalMaterial
+              color="#7dd3fc"
+              transparent
+              opacity={0.28}
+              roughness={0.08}
+              metalness={0.45}
+              clearcoat={0.9}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[4.4, 2.25, -3.1]}>
+            <boxGeometry args={[6.4, 4.3, 0.12]} />
+            <meshPhysicalMaterial
+              color="#7dd3fc"
+              transparent
+              opacity={0.28}
+              roughness={0.08}
+              metalness={0.45}
+              clearcoat={0.9}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* East glass corner */}
+          <mesh position={[7.65, 2.25, -1.35]}>
+            <boxGeometry args={[0.12, 4.3, 3.55]} />
+            <meshPhysicalMaterial
+              color="#7dd3fc"
+              transparent
+              opacity={0.28}
+              roughness={0.08}
+              metalness={0.45}
+              depthWrite={false}
+            />
+          </mesh>
+
+          {/* Dark steel vertical window mullions */}
+          {[-7.55, -4.6, -1.45, 1.45, 4.6, 7.55].map((mx) => (
+            <mesh key={mx} position={[mx, 2.35, -3.12]} castShadow>
+              <boxGeometry args={[0.18, 4.7, 0.24]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.38} metalness={0.75} />
+            </mesh>
+          ))}
+
+          {/* Sliding glass customer entrance portal */}
+          <mesh position={[0, 1.65, -3.16]}>
+            <boxGeometry args={[2.75, 3.1, 0.16]} />
+            <meshStandardMaterial
+              color="#e0f2fe"
+              emissive="#38bdf8"
+              emissiveIntensity={0.22}
+              transparent
+              opacity={0.55}
+              roughness={0.12}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 3.3, -3.38]} castShadow>
+            <boxGeometry args={[4.4, 0.24, 1.0]} />
+            <meshStandardMaterial color="#0ea5e9" roughness={0.32} metalness={0.55} />
+          </mesh>
+
+          {/* Cantilevered architectural roof slab + LED sky-blue fascia ribbon */}
+          <mesh position={[0, 4.85, -0.3]} castShadow receiveShadow>
+            <boxGeometry args={[16.6, 0.45, 7.4]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.42} metalness={0.58} />
+          </mesh>
+          <mesh position={[0, 4.66, -4.02]}>
+            <boxGeometry args={[16.5, 0.14, 0.1]} />
+            <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={1.2} />
+          </mesh>
+
+          {/* Bold Rooftop AUTO SHOWROOM sign (visible both North & South!) */}
+          <group position={[0, 5.85, -1.8]}>
+            <mesh castShadow>
+              <boxGeometry args={[10.4, 1.75, 0.36]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.35} metalness={0.62} />
+            </mesh>
+            {showroomSignTex && (
+              <>
+                <mesh position={[0, 0, -0.19]} rotation={[0, Math.PI, 0]}>
+                  <planeGeometry args={[10.0, 1.5]} />
+                  <meshBasicMaterial map={showroomSignTex} />
+                </mesh>
+                <mesh position={[0, 0, 0.19]}>
+                  <planeGeometry args={[10.0, 1.5]} />
+                  <meshBasicMaterial map={showroomSignTex} />
+                </mesh>
+              </>
+            )}
+          </group>
         </group>
       );
   }

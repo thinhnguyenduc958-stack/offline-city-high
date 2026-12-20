@@ -204,15 +204,19 @@ export interface PropertyOwnership {
   furniture: FurnitureId[];
 }
 
+export type VehicleCategory = 'sedan' | 'suv' | 'sport' | 'luxury' | 'ev';
+
 export interface VehicleDefinition {
   id: string;
   name: string;
-  category: 'ev' | 'sedan' | 'sport' | 'suv';
+  category: VehicleCategory;
   price: number;
   maxSpeed: number;
   acceleration: number;
   handling: number;
   fuelCapacity: number;
+  powerHp?: number;
+  seats?: number;
   defaultColor: string;
   description: string;
 }
@@ -222,6 +226,14 @@ export interface OwnedVehicleState {
   color: string;
   fuel: number; // 0..fuelCapacity
   condition: number; // 0..100
+  delivered?: boolean;
+  deliverySpot?: 'dealership' | 'garage' | 'city';
+  purchasedAt?: string;
+  isStolen?: boolean;
+  stolenFrom?: string;
+  isImpounded?: boolean;
+  lastX?: number;
+  lastZ?: number;
 }
 
 export type WeatherType = 'clear' | 'cloudy' | 'rain';
@@ -306,6 +318,7 @@ export type SmartphoneApp =
   | 'career'
   | 'quests'
   | 'inventory'
+  | 'garage'
   | 'settings';
 
 export type ActiveModalV2 =
@@ -318,10 +331,15 @@ export type ActiveModalV2 =
   | 'world_map'
   | 'shop'
   | 'garage'
+  | 'dealership'
   | 'property'
   | 'interior'
   | 'progression'
   | 'save_load'
   | 'achievements'
   | 'credits'
+  | 'activities'
+  | 'criminal'
+  | 'factions'
+  | 'location_service'
   | null;

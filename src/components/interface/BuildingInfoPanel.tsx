@@ -1,12 +1,18 @@
-import { Lock, X } from 'lucide-react';
+import { Car, DoorOpen, Lock, Navigation, X } from 'lucide-react';
 import { BUILDINGS } from '../../data/buildings';
 import { DISTRICT_MAP } from '../../data/districts';
+import { AUTO_DEALERSHIP_ID, SHOWROOM_ENTRANCE_POS } from '../../game/data/worldCatalogData';
 import { useCityStore } from '../../store/cityStore';
+import { useGameStore } from '../../store/gameStore';
 import { formatNumberVi } from '../../utils/cityLogic';
 
 export function BuildingInfoPanel() {
   const selectedBuildingId = useCityStore((s) => s.selectedBuildingId);
   const selectBuilding = useCityStore((s) => s.selectBuilding);
+  const enterShowroom = useGameStore((s) => s.enterShowroom);
+  const openDealership = useGameStore((s) => s.openDealership);
+  const setWaypoint = useGameStore((s) => s.setWaypoint);
+  const setViewMode = useGameStore((s) => s.setViewMode);
 
   const building = selectedBuildingId
     ? BUILDINGS.find((b) => b.id === selectedBuildingId)
@@ -94,29 +100,75 @@ export function BuildingInfoPanel() {
           </dl>
         </div>
 
-        {/* Future Interactions clearly marked as unavailable */}
-        <div className="mt-4">
-          <div className="flex items-center justify-between">
+        {/* Active Dealership Actions or Future Locked Interactions */}
+        {building.id === AUTO_DEALERSHIP_ID ? (
+          <div className="mt-4">
             <h3 className="text-[11px] font-semibold text-slate-500">
-              Tính năng mở rộng
+              Dịch vụ Showroom
             </h3>
-            <span className="text-[11px] text-slate-400">Chưa khả dụng</span>
-          </div>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {building.futureActions.map((actionLabel) => (
+            <div className="mt-2 flex flex-col gap-1.5">
               <button
-                key={actionLabel}
                 type="button"
-                disabled
-                aria-disabled="true"
-                className="flex w-full cursor-not-allowed items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium text-slate-400"
+                data-testid="info-enter-showroom-btn"
+                onClick={() => enterShowroom()}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-sky-500"
               >
-                <span className="truncate">{actionLabel}</span>
-                <Lock className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-300" aria-hidden="true" />
+                <DoorOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                Vào tham quan Showroom
               </button>
-            ))}
+              <button
+                type="button"
+                data-testid="info-open-catalog-btn"
+                onClick={() => {
+                  setViewMode('play');
+                  openDealership(null);
+                }}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300"
+              >
+                <Car className="h-3.5 w-3.5" aria-hidden="true" />
+                Xem danh sách xe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWaypoint({
+                    x: SHOWROOM_ENTRANCE_POS[0],
+                    z: SHOWROOM_ENTRANCE_POS[1],
+                    label: 'Showroom ô tô',
+                  });
+                  setViewMode('play');
+                }}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+              >
+                <Navigation className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                Chỉ đường đến Showroom
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mt-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-semibold text-slate-500">
+                Tính năng mở rộng
+              </h3>
+              <span className="text-[11px] text-slate-400">Chưa khả dụng</span>
+            </div>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {building.futureActions.map((actionLabel) => (
+                <button
+                  key={actionLabel}
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="flex w-full cursor-not-allowed items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium text-slate-400"
+                >
+                  <span className="truncate">{actionLabel}</span>
+                  <Lock className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-300" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Footer ID hint */}

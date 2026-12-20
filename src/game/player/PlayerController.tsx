@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { PLAYER_PHYSICS } from '../../data/playerData';
-import { VEHICLES_CATALOG } from '../data/worldCatalogData';
+import { SHOWROOM_INTERIOR_ORIGIN, VEHICLES_CATALOG } from '../data/worldCatalogData';
 import { audioSystem } from '../systems/AudioSystem';
 import { computeGameplayModifiers } from '../systems/ProgressionSystem';
 import { stepVehiclePhysics } from '../systems/VehicleSystem';
@@ -11,8 +11,16 @@ import {
   useGameStore,
   vehicleRuntime,
 } from '../../store/gameStore';
-import { findNearestInteractable } from '../world/InteractionSystem';
-import { getGroundHeightAt, resolvePlayerCollisions } from '../world/WorldCollision';
+import {
+  findNearestInteractable,
+  findNearestSandboxInteractable,
+  findNearestShowroomInteractable,
+} from '../world/InteractionSystem';
+import {
+  getGroundHeightAt,
+  resolvePlayerCollisions,
+  resolveShowroomCollisions,
+} from '../world/WorldCollision';
 
 interface KeyMap {
   w: boolean;
@@ -245,13 +253,15 @@ export function PlayerController({ isSoftwareGl }: { isSoftwareGl: boolean }) {
 
     const prevX = playerRuntime.x;
     const prevZ = playerRuntime.z;
-    const resolved = resolvePlayerCollisions(
-      prevX + playerRuntime.vx * dt,
-      prevZ + playerRuntime.vz * dt,
-      PLAYER_PHYSICS.radius,
-      undefined,
-      PLAYER_PHYSICS.worldBound,
-    );
+    const resolved = state.inShowroomInterior
+      ? resolveShowroomCollisions(prevX + playerRuntime.vx * dt, prevZ + playerRuntime.vz * dt, PLAYER_PHYSICS.radius)
+      : resolvePlayerCollisions(
+          prevX + playerRuntime.vx * dt,
+          prevZ + playerRuntime.vz * dt,
+          PLAYER_PHYSICS.radius,
+          undefined,
+          PLAYER_PHYSICS.worldBound,
+        );
     playerRuntime.x = resolved.x;
     playerRuntime.z = resolved.z;
 
@@ -282,7 +292,9 @@ export function PlayerController({ isSoftwareGl }: { isSoftwareGl: boolean }) {
       audioSystem.playJump();
     }
 
-    const groundY = getGroundHeightAt(playerRuntime.x, playerRuntime.z);
+    const groundY = state.inShowroomInterior
+      ? SHOWROOM_INTERIOR_ORIGIN[1]
+      : getGroundHeightAt(playerRuntime.x, playerRuntime.z);
     if (!playerRuntime.isGrounded || playerRuntime.y > groundY + 0.02) {
       const wasAirborne = !playerRuntime.isGrounded;
       playerRuntime.vy -= PLAYER_PHYSICS.gravity * dt;
@@ -328,8 +340,31 @@ export function PlayerController({ isSoftwareGl }: { isSoftwareGl: boolean }) {
 
     if (now - lastUiSyncRef.current >= 0.12) {
       lastUiSyncRef.current = now;
-      state.updateFromMovement(playerRuntime.x, playerRuntime.z, playerRuntime.distanceTraveled);
-      const nearest = findNearestInteractable(playerRuntime.x, playerRuntime.z, npcRuntimeMap);
+      if (!state.inShowroomInterior) {
+        state.updateFromMovement(playerRuntime.x, playerRuntime.z, playerRuntime.distanceTraveled);
+      }
+      let nearest = state.inShowroomInterior
+        ? findNearestShowroomInteractable(playerRuntime.x, playerRuntime.z)
+        : findNearestInteractable(playerRuntime.x, playerRuntime.z, npcRuntimeMap);
+      if (!state.inShowroomInterior) {
+        const sandboxNearest = findNearestSandboxInteractable(
+          playerRuntime.x,
+          playerRuntime.z,
+          state.trafficVehicles,
+          state.collectiblesFound,
+        );
+        if (sandboxNearest) {
+          if (!nearest) {
+            nearest = sandboxNearest;
+          } else {
+            const dBase = Math.hypot(playerRuntime.x - nearest.x, playerRuntime.z - nearest.z);
+            const dSandbox = Math.hypot(playerRuntime.x - sandboxNearest.x, playerRuntime.z - sandboxNearest.z);
+            if (sandboxNearest.kind === 'collectible' || dSandbox < dBase - 0.35) {
+              nearest = sandboxNearest;
+            }
+          }
+        }
+      }
       state.setActivePrompt(nearest);
     }
 

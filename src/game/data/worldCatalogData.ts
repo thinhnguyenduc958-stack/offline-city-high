@@ -155,6 +155,24 @@ export const PROPERTIES_CATALOG: PropertyDefinition[] = [
   },
 ];
 
+export const AUTO_DEALERSHIP_ID = 'auto_dealership_01';
+export const SHOWROOM_ENTRANCE_POS: [number, number] = [-38.5, 21.8];
+export const SHOWROOM_DELIVERY_POS: [number, number, number] = [-26.2, 0.17, 25.8];
+export const SHOWROOM_DELIVERY_YAW = 0; // faces north toward Z=18 boulevard
+export const SHOWROOM_INTERIOR_ORIGIN: [number, number, number] = [0, 42, -140];
+
+export const VEHICLE_CATEGORY_LABELS: Record<
+  'all' | 'sedan' | 'suv' | 'sport' | 'luxury' | 'ev',
+  string
+> = {
+  all: 'Tất cả',
+  sedan: 'Sedan',
+  suv: 'SUV',
+  sport: 'Thể thao',
+  luxury: 'Hạng sang',
+  ev: 'Điện',
+};
+
 export const VEHICLES_CATALOG: VehicleDefinition[] = [
   {
     id: 'veh-compact-ev',
@@ -165,8 +183,10 @@ export const VEHICLES_CATALOG: VehicleDefinition[] = [
     acceleration: 14,
     handling: 2.5,
     fuelCapacity: 100,
+    powerHp: 215,
+    seats: 4,
     defaultColor: '#0ea5e9',
-    description: 'Xe điện đô thị gọn nhẹ, tiết kiệm và cực kỳ linh hoạt.',
+    description: 'Xe điện đô thị gọn nhẹ, tiết kiệm và cực kỳ linh hoạt khi di chuyển trong phố.',
   },
   {
     id: 'veh-exec-sedan',
@@ -177,20 +197,10 @@ export const VEHICLES_CATALOG: VehicleDefinition[] = [
     acceleration: 16,
     handling: 2.2,
     fuelCapacity: 120,
+    powerHp: 280,
+    seats: 5,
     defaultColor: '#1e293b',
-    description: 'Sedan hạng sang êm ái cho các buổi họp tại Khu Doanh Nghiệp.',
-  },
-  {
-    id: 'veh-sport-coupe',
-    name: 'Nova GT Coupe',
-    category: 'sport',
-    price: 6800,
-    maxSpeed: 29,
-    acceleration: 22,
-    handling: 2.7,
-    fuelCapacity: 100,
-    defaultColor: '#dc2626',
-    description: 'Tốc độ bứt phá cùng khả năng vào cua sắc nét.',
+    description: 'Sedan công sở sang trọng, êm ái lý tưởng cho các buổi họp tại Khu Doanh Nghiệp.',
   },
   {
     id: 'veh-utility-suv',
@@ -201,8 +211,52 @@ export const VEHICLES_CATALOG: VehicleDefinition[] = [
     acceleration: 15,
     handling: 1.9,
     fuelCapacity: 150,
+    powerHp: 320,
+    seats: 7,
     defaultColor: '#059669',
-    description: 'Bền bỉ, bình nhiên liệu lớn và độ bám đường ổn định.',
+    description: 'SUV gầm cao bền bỉ, khoang rộng rãi, bình nhiên liệu lớn và bám đường ổn định.',
+  },
+  {
+    id: 'veh-sport-coupe',
+    name: 'Nova GT Coupe',
+    category: 'sport',
+    price: 6800,
+    maxSpeed: 29,
+    acceleration: 22,
+    handling: 2.7,
+    fuelCapacity: 100,
+    powerHp: 490,
+    seats: 2,
+    defaultColor: '#dc2626',
+    description: 'Coupe thể thao hiệu năng cao, tăng tốc bứt phá cùng khả năng vào cua sắc nét.',
+  },
+  {
+    id: 'veh-apex-luxury',
+    name: 'Aurelia S9 Luxury',
+    category: 'luxury',
+    price: 9500,
+    maxSpeed: 26,
+    acceleration: 19,
+    handling: 2.3,
+    fuelCapacity: 140,
+    powerHp: 560,
+    seats: 4,
+    defaultColor: '#f59e0b',
+    description: 'Tuyệt tác hạng sang với nội thất thủ công, độ êm tuyệt đối và phong thái thượng lưu.',
+  },
+  {
+    id: 'veh-volt-suv-ev',
+    name: 'Helios EV X-Drive',
+    category: 'ev',
+    price: 7900,
+    maxSpeed: 25,
+    acceleration: 20,
+    handling: 2.4,
+    fuelCapacity: 135,
+    powerHp: 440,
+    seats: 5,
+    defaultColor: '#f8fafc',
+    description: 'Crossover điện thông minh dẫn động bốn bánh, pin dung lượng cao và tăng tốc tức thì.',
   },
 ];
 

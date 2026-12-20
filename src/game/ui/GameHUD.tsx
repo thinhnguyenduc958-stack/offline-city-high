@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Award,
   Backpack,
   Car,
   Clock,
@@ -7,14 +8,17 @@ import {
   CloudRain,
   Compass,
   Eye,
+  Flag,
   Heart,
   Home,
   Map,
   MapPin,
   Pause,
   RotateCcw,
+  ShieldAlert,
   ShoppingBag,
   Smartphone,
+  Star,
   Sun,
   Target,
   User,
@@ -22,11 +26,15 @@ import {
   Wallet,
   X,
   Zap,
+  Navigation,
+  LogOut,
 } from 'lucide-react';
+import { CRIMINAL_MISSIONS } from '../data/sandboxData';
 import { BUILDINGS } from '../../data/buildings';
 import { CITY_BLOCKS, ROAD_COORDS, ROAD_WIDTH } from '../../data/layout';
 import { NPCS } from '../../data/npcData';
 import { TUTORIAL_TIPS } from '../data/settingsData';
+import { AUTO_DEALERSHIP_ID } from '../data/worldCatalogData';
 import type { WeatherType } from '../types/gameTypes';
 import { useCityStore } from '../../store/cityStore';
 import { npcRuntimeMap, playerRuntime, useGameStore } from '../../store/gameStore';
@@ -121,7 +129,15 @@ function MiniMap({ rewardClaimed }: { rewardClaimed: boolean }) {
             width={Math.max(2, (b.footprint[0] / WORLD_SPAN) * MAP_SIZE)}
             height={Math.max(2, (b.footprint[1] / WORLD_SPAN) * MAP_SIZE)}
             rx={0.6}
-            fill={b.id === 'biz-hq' ? '#60a5fa' : b.id === 'biz-reception' ? '#93c5fd' : '#64748b'}
+            fill={
+              b.id === AUTO_DEALERSHIP_ID
+                ? '#0ea5e9'
+                : b.id === 'biz-hq'
+                  ? '#60a5fa'
+                  : b.id === 'biz-reception'
+                    ? '#93c5fd'
+                    : '#64748b'
+            }
           />
         ))}
         {NPCS.map((npc) => {
@@ -182,6 +198,55 @@ function FpsBadge() {
 
 const WEATHER_ORDER: WeatherType[] = ['clear', 'cloudy', 'rain'];
 
+function WaypointPill() {
+  const waypoint = useGameStore((s) => s.waypoint);
+  const setWaypoint = useGameStore((s) => s.setWaypoint);
+  const inShowroomInterior = useGameStore((s) => s.inShowroomInterior);
+  const [nav, setNav] = useState({ dist: 0, angleDeg: 0 });
+
+  useEffect(() => {
+    if (!waypoint || inShowroomInterior) return;
+    const update = () => {
+      const dx = waypoint.x - playerRuntime.x;
+      const dz = waypoint.z - playerRuntime.z;
+      const dist = Math.round(Math.hypot(dx, dz));
+      // Relative heading angle relative to camera/player yaw
+      const targetAngle = Math.atan2(dx, -dz);
+      const rel = targetAngle - playerRuntime.yaw;
+      setNav({ dist, angleDeg: (rel * 180) / Math.PI });
+    };
+    update();
+    const id = window.setInterval(update, 180);
+    return () => window.clearInterval(id);
+  }, [waypoint, inShowroomInterior]);
+
+  if (!waypoint || inShowroomInterior) return null;
+
+  return (
+    <div
+      data-testid="hud-waypoint-pill"
+      className="pointer-events-auto absolute left-1/2 top-3.5 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-amber-400/45 bg-slate-950/90 px-3 py-1.5 text-xs shadow-xl"
+    >
+      <Navigation
+        className="h-3.5 w-3.5 shrink-0 text-amber-300 transition-transform duration-150"
+        style={{ transform: `rotate(${Math.round(nav.angleDeg)}deg)` }}
+      />
+      <span className="max-w-[190px] truncate font-semibold text-white">{waypoint.label}</span>
+      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-300">
+        {nav.dist}m
+      </span>
+      <button
+        type="button"
+        onClick={() => setWaypoint(null)}
+        aria-label="Hủy điểm đánh dấu"
+        className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-white"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </div>
+  );
+}
+
 export function GameHUD() {
   const playerStats = useGameStore((s) => s.playerStats);
   const weather = useGameStore((s) => s.weather);
@@ -209,7 +274,24 @@ export function GameHUD() {
   const pauseGame = useGameStore((s) => s.pauseGame);
   const interactWithCurrent = useGameStore((s) => s.interactWithCurrent);
   const toggleDriving = useGameStore((s) => s.toggleDriving);
+  const inShowroomInterior = useGameStore((s) => s.inShowroomInterior);
+  const exitShowroom = useGameStore((s) => s.exitShowroom);
   const unreadMessages = useGameStore((s) => s.messages.filter((m) => !m.read).length);
+  const wanted = useGameStore((s) => s.wanted);
+  const activeActivity = useGameStore((s) => s.activeActivity);
+  const cancelActivity = useGameStore((s) => s.cancelActivity);
+  const criminalMissions = useGameStore((s) => s.criminalMissions);
+  const abandonCriminalMission = useGameStore((s) => s.abandonCriminalMission);
+
+  const activeCriminalEntry = (() => {
+    for (const def of CRIMINAL_MISSIONS) {
+      const prog = criminalMissions[def.id];
+      if (prog?.status === 'active') {
+        return { def, prog };
+      }
+    }
+    return null;
+  })();
 
   const gameTimeMinutes = useCityStore((s) => s.gameTimeMinutes);
 
@@ -325,9 +407,10 @@ export function GameHUD() {
           </button>
           <button
             type="button"
-            onClick={() => openModal('garage')}
-            title="Showroom & Gara xe"
-            className="cursor-pointer rounded-lg border border-white/15 bg-slate-950/85 p-1.5 text-sky-300 hover:bg-slate-900"
+            data-testid="hud-dealership-btn"
+            onClick={() => openModal('dealership')}
+            title="Auto Showroom"
+            className="cursor-pointer rounded-lg border border-sky-400/40 bg-slate-950/88 p-1.5 text-sky-300 hover:bg-slate-900"
           >
             <Car className="h-3.5 w-3.5" />
           </button>
@@ -338,6 +421,33 @@ export function GameHUD() {
             className="cursor-pointer rounded-lg border border-white/15 bg-slate-950/85 p-1.5 text-emerald-300 hover:bg-slate-900"
           >
             <Home className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="hud-activities-btn"
+            onClick={() => openModal('activities')}
+            title="Hoạt động đường phố (G)"
+            className="cursor-pointer rounded-lg border border-orange-400/40 bg-slate-950/88 p-1.5 text-orange-300 hover:bg-slate-900"
+          >
+            <Flag className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="hud-criminal-btn"
+            onClick={() => openModal('criminal')}
+            title="Hợp đồng thế giới ngầm"
+            className="cursor-pointer rounded-lg border border-purple-400/40 bg-slate-950/88 p-1.5 text-purple-300 hover:bg-slate-900"
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="hud-factions-btn"
+            onClick={() => openModal('factions')}
+            title="Danh tiếng & Phe phái (Q)"
+            className="cursor-pointer rounded-lg border border-amber-400/40 bg-slate-950/88 p-1.5 text-amber-300 hover:bg-slate-900"
+          >
+            <Award className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -373,7 +483,112 @@ export function GameHUD() {
             <Pause className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {/* Wanted Stars Bar */}
+        {wanted.level > 0 && (
+          <div
+            data-testid="hud-wanted-stars"
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 shadow-xl ${
+              wanted.isSpotted
+                ? 'animate-pulse border-rose-500/80 bg-rose-950/92'
+                : 'border-amber-400/70 bg-slate-950/92'
+            }`}
+          >
+            <span className="mr-1 text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+              {wanted.isSpotted ? 'TRUY NÃ' : `TÌM KIẾM ${Math.ceil(wanted.searchTimer)}s`}
+            </span>
+            {[1, 2, 3, 4, 5].map((starIdx) => (
+              <Star
+                key={starIdx}
+                className={`h-4 w-4 ${
+                  starIdx <= wanted.level
+                    ? wanted.isSpotted
+                      ? 'fill-amber-400 text-rose-400'
+                      : 'fill-amber-300 text-amber-300'
+                    : 'fill-slate-800 text-slate-700'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Arrest Meter */}
+        {wanted.arrestProgress > 0.05 && (
+          <div
+            data-testid="hud-arrest-meter"
+            className="w-52 rounded-xl border border-rose-500/70 bg-slate-950/92 p-2 shadow-xl"
+          >
+            <div className="flex justify-between text-[10px] font-extrabold text-rose-300">
+              <span>ĐANG BỊ BẮT GIỮ!</span>
+              <span>{Math.round(wanted.arrestProgress * 100)}%</span>
+            </div>
+            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-rose-500 transition-[width] duration-100"
+                style={{ width: `${Math.round(wanted.arrestProgress * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Active Activity or Criminal Mission Banner (stacked cleanly below toolbar/wanted) */}
+        {(activeActivity || activeCriminalEntry) && !activeModal && (
+          <div
+            data-testid="hud-active-activity"
+            className="mt-0.5 flex w-64 flex-col gap-1.5 rounded-xl border border-white/15 bg-slate-950/92 p-2.5 text-xs shadow-xl"
+          >
+            {activeActivity && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-bold text-orange-300">{activeActivity.title}</span>
+                  <button
+                    type="button"
+                    onClick={cancelActivity}
+                    className="cursor-pointer rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white"
+                  >
+                    Hủy
+                  </button>
+                </div>
+                <div className="text-[11px] text-slate-200">{activeActivity.targetLabel}</div>
+                <div className="flex items-center justify-between text-[10px] font-semibold tabular-nums text-slate-300">
+                  {activeActivity.stage === 'countdown' ? (
+                    <span className="text-amber-300">Xuất phát sau: {Math.ceil(activeActivity.countdownSec)}s</span>
+                  ) : (
+                    <span>Còn lại: <b className="text-white">{Math.max(0, Math.ceil(activeActivity.timeLimitSec - activeActivity.elapsedSec))}s</b></span>
+                  )}
+                  {activeActivity.kind === 'race' && activeActivity.raceRank && (
+                    <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-orange-300">
+                      Hạng {activeActivity.raceRank}/3
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            {activeCriminalEntry && (
+              <div className={activeActivity ? 'border-t border-white/10 pt-1.5' : ''}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-bold text-purple-300">
+                    {activeCriminalEntry.def.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => abandonCriminalMission(activeCriminalEntry.def.id)}
+                    className="cursor-pointer rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-rose-600 hover:text-white"
+                  >
+                    Hủy
+                  </button>
+                </div>
+                <div className="text-[10px] text-slate-200">
+                  {activeCriminalEntry.def.stages[activeCriminalEntry.prog.stageIdx]?.label}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Live Waypoint Navigation Pill */}
+      <WaypointPill />
 
       {/* Top-Center: Non-blocking achievement & system notifications */}
       {notifications.length > 0 && (
@@ -420,6 +635,17 @@ export function GameHUD() {
             <MeterBar icon={Heart} label="Sức khỏe" value={playerStats.health} barClass="bg-rose-500" />
             <MeterBar icon={Zap} label="Năng lượng" value={playerStats.energy} barClass="bg-sky-400" />
             <MeterBar icon={Utensils} label="Đói" value={playerStats.hunger} barClass="bg-amber-400" />
+            {inShowroomInterior && (
+              <button
+                type="button"
+                data-testid="exit-showroom-btn"
+                onClick={exitShowroom}
+                className="mt-1 flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-sky-500 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-sky-400"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Ra ngoài thành phố
+              </button>
+            )}
           </>
         )}
       </div>
@@ -437,7 +663,7 @@ export function GameHUD() {
             </button>
           </div>
         )}
-        {toastMessage && (
+        {toastMessage && activeModal !== 'smartphone' && (
           <div
             data-testid="hud-toast"
             className="max-w-md rounded-xl border border-amber-300/40 bg-slate-950/92 px-4 py-2 text-center text-xs font-semibold text-amber-200 shadow-xl"

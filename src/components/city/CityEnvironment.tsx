@@ -85,8 +85,8 @@ export function CityEnvironment({ isSoftwareGl }: CityEnvironmentProps) {
       [-48, -12, 'round'], [-24, -12, 'round'], [-48, 12, 'round'], [-24, 12, 'round'],
       // Tech E (36,0)
       [24, -12, 'pine'], [48, -12, 'pine'], [24, 12, 'round'], [48, 12, 'round'],
-      // Commercial SW (-36,36)
-      [-48, 24, 'round'], [-24, 24, 'round'], [-48, 48, 'round'], [-24, 48, 'round'],
+      // Commercial SW (-36,36) — keep north edge clear for Auto Showroom & KHU GIAO XE delivery lot
+      [-49.2, 26, 'round'], [-48, 48, 'round'], [-24, 48, 'round'],
       [-35.5, 44.5, 'round'],
       // Residential S (0,36)
       [-12, 24, 'round'], [12, 24, 'round'], [-12, 48, 'round'], [12, 48, 'round'],

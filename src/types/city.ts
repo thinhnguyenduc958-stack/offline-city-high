@@ -21,7 +21,8 @@ export type BuildingVariant =
   | 'apt_lake'
   | 'clubhouse'
   | 'park_pavilion'
-  | 'sports_center';
+  | 'sports_center'
+  | 'auto_dealership';
 
 export interface DistrictData {
   id: DistrictId;

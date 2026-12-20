@@ -20,6 +20,10 @@ import {
   FURNITURE_CATALOG,
   JOB_ROLES,
   PROPERTIES_CATALOG,
+  SHOWROOM_DELIVERY_POS,
+  SHOWROOM_DELIVERY_YAW,
+  SHOWROOM_ENTRANCE_POS,
+  SHOWROOM_INTERIOR_ORIGIN,
   VEHICLES_CATALOG,
 } from '../game/data/worldCatalogData';
 import {
@@ -47,6 +51,45 @@ import {
 } from '../game/systems/SaveSystem';
 import type { VehiclePhysicsState } from '../game/systems/VehicleSystem';
 import { WEATHER_LABELS } from '../game/systems/WeatherDayNightSystem';
+import {
+  CITY_LOCATIONS,
+  COLLECTIBLES_CATALOG,
+  CRIMINAL_MISSIONS,
+  DELIVERY_JOBS,
+  DRIVING_CHALLENGES,
+  INITIAL_POLICE_UNITS,
+  INITIAL_TRAFFIC_VEHICLES,
+  POLICE_JAIL_RELEASE_POS,
+  STREET_RACES,
+  TAXI_FARES,
+  addWantedHeat,
+  calculateJailFine,
+  canStealVehicle,
+  computeFactionLevel,
+  createInitialCriminalProgress,
+  createInitialFactions,
+  createInitialSandboxState,
+  createInitialWantedState,
+  getTheftDuration,
+  stepArrestMeter,
+  stepPoliceUnitAI,
+  stepRaceOpponents,
+  stepWantedSystem,
+  type SandboxRuntimeState,
+} from './sandboxActions';
+import type {
+  ActiveActivityState,
+  ActiveTheftState,
+  ActivityKind,
+  ArrestOverlayState,
+  CriminalMissionProgress,
+  FactionId,
+  FactionReputationState,
+  PoliceUnitState,
+  StolenVehicleRecord,
+  TrafficVehicleState,
+  WantedState,
+} from '../game/types/sandboxTypes';
 import type {
   ActiveModalV2,
   BankTransaction,
@@ -310,8 +353,19 @@ interface GameState {
   activePropertyId: string | null;
   ownedVehicles: OwnedVehicleState[];
   activeVehicleId: string | null;
+  pendingDeliveryVehicleId: string | null;
   isDriving: boolean;
   vehicleHud: { speed: number; fuel: number; condition: number };
+  inShowroomInterior: boolean;
+  dealershipInitialVehicleId: string | null;
+  savedExteriorPose: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    cameraYaw: number;
+    cameraPitch: number;
+  } | null;
 
   // World & Progression
   weather: WeatherType;
@@ -406,8 +460,13 @@ interface GameState {
   toggleFurniture: (propertyId: string, furnitureId: FurnitureId) => void;
   restInProperty: () => void;
 
-  // Actions: vehicles
+  // Actions: vehicles & dealership
   buyVehicle: (vehicleId: string, color?: string) => boolean;
+  purchaseVehicleWithDelivery: (vehicleId: string, color?: string) => boolean;
+  deliverVehicleToLot: (vehicleId: string) => void;
+  enterShowroom: () => void;
+  exitShowroom: () => void;
+  openDealership: (vehicleId?: string | null) => void;
   selectActiveVehicle: (vehicleId: string) => void;
   paintVehicle: (vehicleId: string, color: string) => void;
   refuelVehicle: (vehicleId: string) => boolean;
@@ -424,6 +483,40 @@ interface GameState {
   dismissNotification: (id: string) => void;
   nextTutorial: () => void;
   dismissTutorials: () => void;
+
+  // V3 Sandbox State
+  trafficVehicles: TrafficVehicleState[];
+  policeUnits: PoliceUnitState[];
+  wanted: WantedState;
+  activeTheft: ActiveTheftState | null;
+  arrestOverlay: ArrestOverlayState | null;
+  stolenRecords: StolenVehicleRecord[];
+  activeActivity: ActiveActivityState | null;
+  completedActivities: string[];
+  collectiblesFound: string[];
+  criminalMissions: Record<string, CriminalMissionProgress>;
+  factions: FactionReputationState;
+  activeLocationId: string | null;
+
+  // V3 Sandbox Actions
+  attemptStealVehicle: (trafficId: string) => void;
+  cancelTheft: () => void;
+  completeTheft: (trafficId: string) => void;
+  triggerWantedEvent: (heatDelta: number, reason: string, x?: number, z?: number) => void;
+  clearWantedAtPolice: () => boolean;
+  executeArrest: () => void;
+  dismissArrestOverlay: () => void;
+  payImpoundFee: (vehicleId?: string) => boolean;
+  clearStolenFlag: (vehicleId: string) => boolean;
+  addFactionRep: (faction: FactionId, delta: number) => void;
+  startActivity: (kind: ActivityKind, defId: string) => void;
+  cancelActivity: () => void;
+  collectItem: (collectibleId: string) => void;
+  startCriminalMission: (missionId: string) => void;
+  abandonCriminalMission: (missionId: string) => void;
+  openLocation: (locationId: string) => void;
+  performLocationService: (locationId: string, serviceId: string) => void;
+  stepSandbox: (dt: number) => void;
 }
 
 export const useGameStore = create<GameState>((set, get) => {
@@ -506,8 +599,12 @@ export const useGameStore = create<GameState>((set, get) => {
     activePropertyId: null,
     ownedVehicles: [],
     activeVehicleId: null,
+    pendingDeliveryVehicleId: null,
     isDriving: false,
     vehicleHud: { speed: 0, fuel: 100, condition: 100 },
+    inShowroomInterior: false,
+    dealershipInitialVehicleId: null,
+    savedExteriorPose: null,
 
     weather: 'clear',
     weatherLabel: WEATHER_LABELS.clear,
@@ -527,6 +624,8 @@ export const useGameStore = create<GameState>((set, get) => {
     notifications: [],
     tutorialDismissed: false,
     tutorialIndex: 0,
+
+    ...createInitialSandboxState(),
 
     // ================= FLOW =================
     openCharacterCreator: () => {
@@ -602,7 +701,11 @@ export const useGameStore = create<GameState>((set, get) => {
         activePropertyId: null,
         ownedVehicles: [],
         activeVehicleId: null,
+        pendingDeliveryVehicleId: null,
         isDriving: false,
+        inShowroomInterior: false,
+        dealershipInitialVehicleId: null,
+        savedExteriorPose: null,
         weather: 'clear',
         weatherLabel: WEATHER_LABELS.clear,
         currentDistrictName: getDistrictNameAt(playerRuntime.x, playerRuntime.z),
@@ -614,6 +717,7 @@ export const useGameStore = create<GameState>((set, get) => {
         notifications: [],
         tutorialIndex: 0,
         tutorialDismissed: false,
+        ...createInitialSandboxState(),
       });
 
       get().showToast('Chào mừng đến thành phố mới! Hãy đi đến Trụ Sở Chính Tập Đoàn.', 3600);
@@ -766,15 +870,19 @@ export const useGameStore = create<GameState>((set, get) => {
 
     saveToSlot: (slotId) => {
       const s = get();
+      const saveX = s.inShowroomInterior && s.savedExteriorPose ? s.savedExteriorPose.x : playerRuntime.x;
+      const saveY = s.inShowroomInterior && s.savedExteriorPose ? s.savedExteriorPose.y : playerRuntime.y;
+      const saveZ = s.inShowroomInterior && s.savedExteriorPose ? s.savedExteriorPose.z : playerRuntime.z;
+      const saveYaw = s.inShowroomInterior && s.savedExteriorPose ? s.savedExteriorPose.yaw : playerRuntime.yaw;
       const payload: SaveSlotDataV2 = {
-        version: 2,
+        version: 3,
         slotId,
         savedAt: new Date().toISOString(),
         player: {
-          x: Number(playerRuntime.x.toFixed(3)),
-          y: Number(playerRuntime.y.toFixed(3)),
-          z: Number(playerRuntime.z.toFixed(3)),
-          yaw: Number(playerRuntime.yaw.toFixed(4)),
+          x: Number(saveX.toFixed(3)),
+          y: Number(saveY.toFixed(3)),
+          z: Number(saveZ.toFixed(3)),
+          yaw: Number(saveYaw.toFixed(4)),
           distanceTraveled: Number(playerRuntime.distanceTraveled.toFixed(2)),
         },
         stats: s.playerStats,
@@ -798,6 +906,19 @@ export const useGameStore = create<GameState>((set, get) => {
         weather: s.weather,
         gameTimeMinutes: useCityStore.getState().gameTimeMinutes,
         settings: s.settings,
+        wanted: s.wanted,
+        stolenRecords: s.stolenRecords,
+        completedActivities: s.completedActivities,
+        collectiblesFound: s.collectiblesFound,
+        criminalMissions: s.criminalMissions,
+        factions: s.factions,
+        vehicleLastPos: s.activeVehicleId
+          ? {
+              x: Number(vehicleRuntime.x.toFixed(2)),
+              z: Number(vehicleRuntime.z.toFixed(2)),
+              yaw: Number(vehicleRuntime.yaw.toFixed(3)),
+            }
+          : null,
       };
       const ok = writeSaveSlot(slotId, payload);
       if (ok) {
@@ -849,6 +970,13 @@ export const useGameStore = create<GameState>((set, get) => {
       useCityStore.setState({ gameTimeMinutes: data.gameTimeMinutes ?? 9 * 60 + 30 });
 
       syncBodyState('playing');
+      if (data.vehicleLastPos) {
+        vehicleRuntime.x = data.vehicleLastPos.x;
+        vehicleRuntime.z = data.vehicleLastPos.z;
+        vehicleRuntime.yaw = data.vehicleLastPos.yaw;
+        vehicleRuntime.y = getGroundHeightAt(vehicleRuntime.x, vehicleRuntime.z);
+      }
+      const baseSandbox = createInitialSandboxState();
       set({
         gamePhase: 'playing',
         viewMode: 'play',
@@ -870,6 +998,10 @@ export const useGameStore = create<GameState>((set, get) => {
         properties: data.properties || [],
         ownedVehicles: data.ownedVehicles || [],
         activeVehicleId: data.activeVehicleId || null,
+        pendingDeliveryVehicleId: null,
+        inShowroomInterior: false,
+        dealershipInitialVehicleId: null,
+        savedExteriorPose: null,
         isDriving: false,
         skills: data.skills || createInitialSkills(),
         unlockedAchievements: data.unlockedAchievements || [],
@@ -883,6 +1015,15 @@ export const useGameStore = create<GameState>((set, get) => {
         verticalSensitivity: mergedSettings.verticalSensitivity,
         currentDistrictName: getDistrictNameAt(playerRuntime.x, playerRuntime.z),
         hasSaveData: true,
+        ...baseSandbox,
+        wanted: data.wanted ? { ...createInitialWantedState(), ...data.wanted, arrestProgress: 0 } : baseSandbox.wanted,
+        stolenRecords: Array.isArray(data.stolenRecords) ? data.stolenRecords : [],
+        completedActivities: Array.isArray(data.completedActivities) ? data.completedActivities : [],
+        collectiblesFound: Array.isArray(data.collectiblesFound) ? data.collectiblesFound : [],
+        criminalMissions: data.criminalMissions
+          ? { ...createInitialCriminalProgress(), ...data.criminalMissions }
+          : baseSandbox.criminalMissions,
+        factions: data.factions ? { ...createInitialFactions(), ...data.factions } : baseSandbox.factions,
       });
       get().showToast('Đã tải bản lưu thành công!', 2400);
       return true;
@@ -910,6 +1051,52 @@ export const useGameStore = create<GameState>((set, get) => {
         return;
       }
       audioSystem.playInteract();
+
+      if (activePrompt.kind === 'showroom_enter') {
+        get().enterShowroom();
+        return;
+      }
+
+      if (activePrompt.kind === 'showroom_exit') {
+        get().exitShowroom();
+        return;
+      }
+
+      if (activePrompt.kind === 'showroom_npc') {
+        set({
+          activeModal: 'npc_dialog',
+          modalTarget: {
+            ...activePrompt,
+            npcId: 'npc-showroom-sales',
+          },
+        });
+        return;
+      }
+
+      if (activePrompt.kind === 'showroom_kiosk') {
+        get().openDealership(null);
+        return;
+      }
+
+      if (activePrompt.kind === 'showroom_car') {
+        get().openDealership(activePrompt.vehicleId ?? null);
+        return;
+      }
+
+      if (activePrompt.kind === 'collectible' && activePrompt.collectibleId) {
+        get().collectItem(activePrompt.collectibleId);
+        return;
+      }
+
+      if (activePrompt.kind === 'traffic_vehicle' && activePrompt.trafficId) {
+        get().attemptStealVehicle(activePrompt.trafficId);
+        return;
+      }
+
+      if (activePrompt.kind === 'city_location' && activePrompt.locationId) {
+        get().openLocation(activePrompt.locationId);
+        return;
+      }
 
       if (activePrompt.kind === 'npc') {
         if (activePrompt.npcId === 'npc-receptionist') {
@@ -1565,6 +1752,9 @@ export const useGameStore = create<GameState>((set, get) => {
         color: color || v.defaultColor,
         fuel: v.fuelCapacity,
         condition: 100,
+        delivered: true,
+        deliverySpot: 'city',
+        purchasedAt: nowTimeLabel(),
       };
       // Park slightly ahead-right of the player along the boulevard
       vehicleRuntime.x = Math.min(14, Math.max(-14, playerRuntime.x + 4.2));
@@ -1584,6 +1774,166 @@ export const useGameStore = create<GameState>((set, get) => {
       get().pushNotification('Mua xe thành công!', `${v.name} — nhấn F gần xe để lái!`, 'reward');
       get().evaluateAchievements();
       return true;
+    },
+
+    purchaseVehicleWithDelivery: (vehicleId, color) => {
+      const v = VEHICLES_CATALOG.find((x) => x.id === vehicleId);
+      if (!v) return false;
+      if (get().ownedVehicles.some((o) => o.vehicleId === vehicleId)) {
+        get().showToast('Bạn đã sở hữu mẫu xe này trong Gara.', 2200);
+        return false;
+      }
+      if (!get().spendCash(v.price, `Mua xe tại Auto Showroom: ${v.name}`)) return false;
+      const newVeh: OwnedVehicleState = {
+        vehicleId,
+        color: color || v.defaultColor,
+        fuel: v.fuelCapacity,
+        condition: 100,
+        delivered: true,
+        deliverySpot: 'dealership',
+        purchasedAt: nowTimeLabel(),
+      };
+      // Spawn purchased car at exterior delivery parking lot (never teleport player into it)
+      vehicleRuntime.x = SHOWROOM_DELIVERY_POS[0];
+      vehicleRuntime.y = getGroundHeightAt(SHOWROOM_DELIVERY_POS[0], SHOWROOM_DELIVERY_POS[2]);
+      vehicleRuntime.z = SHOWROOM_DELIVERY_POS[2];
+      vehicleRuntime.yaw = SHOWROOM_DELIVERY_YAW;
+      vehicleRuntime.speed = 0;
+      vehicleRuntime.steerAngle = 0;
+      vehicleRuntime.fuel = v.fuelCapacity;
+      vehicleRuntime.condition = 100;
+
+      set({
+        ownedVehicles: [...get().ownedVehicles, newVeh],
+        activeVehicleId: vehicleId,
+        pendingDeliveryVehicleId: vehicleId,
+        vehicleHud: { speed: 0, fuel: v.fuelCapacity, condition: 100 },
+        waypoint: {
+          x: SHOWROOM_DELIVERY_POS[0],
+          z: SHOWROOM_DELIVERY_POS[2],
+          label: `Bãi giao xe · ${v.name}`,
+        },
+      });
+      audioSystem.playReward();
+      get().pushNotification(
+        'Mua xe thành công!',
+        `${v.name} đã sẵn sàng tại Khu Giao Xe Auto Showroom.`,
+        'reward',
+      );
+      get().evaluateAchievements();
+      return true;
+    },
+
+    deliverVehicleToLot: (vehicleId) => {
+      const owned = get().ownedVehicles.find((o) => o.vehicleId === vehicleId);
+      const spec = VEHICLES_CATALOG.find((v) => v.id === vehicleId);
+      if (!owned || !spec) return;
+      vehicleRuntime.x = SHOWROOM_DELIVERY_POS[0];
+      vehicleRuntime.y = getGroundHeightAt(SHOWROOM_DELIVERY_POS[0], SHOWROOM_DELIVERY_POS[2]);
+      vehicleRuntime.z = SHOWROOM_DELIVERY_POS[2];
+      vehicleRuntime.yaw = SHOWROOM_DELIVERY_YAW;
+      vehicleRuntime.speed = 0;
+      vehicleRuntime.steerAngle = 0;
+      vehicleRuntime.fuel = owned.fuel;
+      vehicleRuntime.condition = owned.condition;
+
+      set({
+        activeVehicleId: vehicleId,
+        pendingDeliveryVehicleId: vehicleId,
+        ownedVehicles: get().ownedVehicles.map((o) =>
+          o.vehicleId === vehicleId ? { ...o, delivered: true, deliverySpot: 'dealership' } : o,
+        ),
+        vehicleHud: { speed: 0, fuel: owned.fuel, condition: owned.condition },
+        waypoint: {
+          x: SHOWROOM_DELIVERY_POS[0],
+          z: SHOWROOM_DELIVERY_POS[2],
+          label: `Bãi giao xe · ${spec.name}`,
+        },
+      });
+      audioSystem.playInteract();
+      get().showToast(`${spec.name} đã được chuyển đến bãi giao xe Auto Showroom!`, 2600);
+    },
+
+    enterShowroom: () => {
+      const s = get();
+      if (s.inShowroomInterior) return;
+      if (s.isDriving) {
+        s.showToast('Vui lòng xuống xe trước khi vào Auto Showroom.', 2200);
+        return;
+      }
+      const savedPose = {
+        x: playerRuntime.x,
+        y: playerRuntime.y,
+        z: playerRuntime.z,
+        yaw: playerRuntime.yaw,
+        cameraYaw: playerRuntime.cameraYaw,
+        cameraPitch: playerRuntime.cameraPitch,
+      };
+      playerRuntime.x = SHOWROOM_INTERIOR_ORIGIN[0];
+      playerRuntime.y = SHOWROOM_INTERIOR_ORIGIN[1];
+      playerRuntime.z = SHOWROOM_INTERIOR_ORIGIN[2] + 4.8;
+      playerRuntime.yaw = 0;
+      playerRuntime.cameraYaw = 0;
+      playerRuntime.cameraPitch = 0.22;
+      playerRuntime.vx = 0;
+      playerRuntime.vz = 0;
+      playerRuntime.vy = 0;
+      playerRuntime.speed = 0;
+      playerRuntime.isGrounded = true;
+
+      set({
+        inShowroomInterior: true,
+        savedExteriorPose: savedPose,
+        activeModal: null,
+        activePrompt: null,
+        viewMode: 'play',
+        cameraResetVersion: s.cameraResetVersion + 1,
+      });
+      audioSystem.playInteract();
+      s.showToast('Chào mừng đến bên trong AUTO SHOWROOM! Tiến đến quầy lễ tân hoặc các mẫu xe.', 2800);
+    },
+
+    exitShowroom: () => {
+      const s = get();
+      if (!s.inShowroomInterior) return;
+      const restore = s.savedExteriorPose ?? {
+        x: SHOWROOM_ENTRANCE_POS[0],
+        y: getGroundHeightAt(SHOWROOM_ENTRANCE_POS[0], SHOWROOM_ENTRANCE_POS[1]),
+        z: SHOWROOM_ENTRANCE_POS[1] - 1.2,
+        yaw: 0,
+        cameraYaw: 0,
+        cameraPitch: 0.26,
+      };
+      playerRuntime.x = restore.x;
+      playerRuntime.y = getGroundHeightAt(restore.x, restore.z);
+      playerRuntime.z = restore.z;
+      playerRuntime.yaw = restore.yaw;
+      playerRuntime.cameraYaw = restore.cameraYaw;
+      playerRuntime.cameraPitch = restore.cameraPitch;
+      playerRuntime.vx = 0;
+      playerRuntime.vz = 0;
+      playerRuntime.vy = 0;
+      playerRuntime.speed = 0;
+      playerRuntime.isGrounded = true;
+
+      set({
+        inShowroomInterior: false,
+        savedExteriorPose: null,
+        activeModal: null,
+        activePrompt: null,
+        cameraResetVersion: s.cameraResetVersion + 1,
+      });
+      audioSystem.playInteract();
+      if (s.pendingDeliveryVehicleId) {
+        s.showToast('Xe mới của bạn đang chờ ở Khu Giao Xe ngay bên phải Showroom!', 3000);
+      }
+    },
+
+    openDealership: (vehicleId = null) => {
+      set({
+        activeModal: 'dealership',
+        dealershipInitialVehicleId: vehicleId,
+      });
     },
 
     selectActiveVehicle: (vehicleId) => {
@@ -1800,6 +2150,856 @@ export const useGameStore = create<GameState>((set, get) => {
 
     nextTutorial: () => set((state) => ({ tutorialIndex: state.tutorialIndex + 1 })),
     dismissTutorials: () => set({ tutorialDismissed: true }),
+
+    // ================= V3 GTA SANDBOX SYSTEMS =================
+    addFactionRep: (faction, delta) => {
+      set((s) => ({
+        factions: {
+          ...s.factions,
+          [faction]: Math.max(0, Math.min(500, (s.factions[faction] || 0) + delta)),
+        },
+      }));
+    },
+
+    triggerWantedEvent: (heatDelta, reason, x, z) => {
+      const s = get();
+      const px = x ?? playerRuntime.x;
+      const pz = z ?? playerRuntime.z;
+      const prevLevel = s.wanted.level;
+      const nextWanted = addWantedHeat(s.wanted, heatDelta, reason, px, pz);
+      const nextPolice = s.policeUnits.map((p) => {
+        const shouldActivate = p.id === 'pol-car-3' ? nextWanted.level >= 3 : true;
+        return {
+          ...p,
+          active: p.active || shouldActivate,
+          aiState: nextWanted.level > 0 && p.aiState === 'patrol' ? ('investigate' as const) : p.aiState,
+          targetX: nextWanted.level > 0 ? px : p.targetX,
+          targetZ: nextWanted.level > 0 ? pz : p.targetZ,
+        };
+      });
+      set({ wanted: nextWanted, policeUnits: nextPolice });
+      if (heatDelta > 0) {
+        get().addFactionRep('police_attention', Math.round(heatDelta * 0.25));
+      }
+      if (nextWanted.level > prevLevel) {
+        s.pushNotification(
+          `TRUY NÃ ${nextWanted.level} SAO!`,
+          `${reason} — Hãy cắt đuôi cảnh sát để thoát truy nã.`,
+          'warning',
+        );
+        audioSystem.playNotification();
+      }
+    },
+
+    attemptStealVehicle: (trafficId) => {
+      const s = get();
+      if (s.activeTheft || s.isDriving) return;
+      const tv = s.trafficVehicles.find((v) => v.id === trafficId);
+      if (!tv) return;
+      const check = canStealVehicle(tv);
+      if (!check.allowed) {
+        s.showToast(check.reason || 'Xe được bảo vệ.', 2400);
+        return;
+      }
+      const duration = getTheftDuration(tv.category);
+      set({
+        activeTheft: {
+          trafficId: tv.id,
+          vehicleId: tv.vehicleId,
+          name: tv.name,
+          category: tv.category,
+          duration,
+          elapsed: 0,
+          ownerLabel: tv.ownerLabel,
+        },
+      });
+      s.showToast(`Đang mở khóa ${tv.name}... (Di chuyển để hủy)`, 1800);
+    },
+
+    cancelTheft: () => {
+      if (get().activeTheft) set({ activeTheft: null });
+    },
+
+    completeTheft: (trafficId) => {
+      const s = get();
+      const tv = s.trafficVehicles.find((v) => v.id === trafficId);
+      if (!tv) {
+        set({ activeTheft: null });
+        return;
+      }
+      const spec = VEHICLES_CATALOG.find((v) => v.id === tv.vehicleId);
+      if (!spec) {
+        set({ activeTheft: null });
+        return;
+      }
+
+      // Transfer directly into the existing single vehicle controller!
+      vehicleRuntime.x = tv.x;
+      vehicleRuntime.z = tv.z;
+      vehicleRuntime.y = getGroundHeightAt(tv.x, tv.z);
+      vehicleRuntime.yaw = tv.yaw;
+      vehicleRuntime.speed = 0;
+      vehicleRuntime.steerAngle = 0;
+      vehicleRuntime.fuel = spec.fuelCapacity;
+      vehicleRuntime.condition = 96;
+
+      playerRuntime.x = tv.x;
+      playerRuntime.z = tv.z;
+      playerRuntime.yaw = tv.yaw;
+
+      const existing = s.ownedVehicles.find((o) => o.vehicleId === tv.vehicleId);
+      const updatedOwned = existing
+        ? s.ownedVehicles.map((o) =>
+            o.vehicleId === tv.vehicleId
+              ? { ...o, color: tv.color, isStolen: true, stolenFrom: tv.ownerLabel, isImpounded: false }
+              : o,
+          )
+        : [
+            ...s.ownedVehicles,
+            {
+              vehicleId: tv.vehicleId,
+              color: tv.color,
+              fuel: spec.fuelCapacity,
+              condition: 96,
+              delivered: true,
+              deliverySpot: 'city' as const,
+              isStolen: true,
+              stolenFrom: tv.ownerLabel,
+              isImpounded: false,
+            },
+          ];
+
+      const record: StolenVehicleRecord = {
+        trafficId: tv.id,
+        vehicleId: tv.vehicleId,
+        name: tv.name,
+        stolenAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        status: 'active',
+      };
+
+      set({
+        activeTheft: null,
+        trafficVehicles: s.trafficVehicles.filter((v) => v.id !== trafficId),
+        ownedVehicles: updatedOwned,
+        activeVehicleId: tv.vehicleId,
+        isDriving: true,
+        vehicleHud: { speed: 0, fuel: spec.fuelCapacity, condition: 96 },
+        stolenRecords: [record, ...s.stolenRecords].slice(0, 12),
+      });
+      get().addFactionRep('underworld', 18);
+      const heatAmt = tv.category === 'luxury' ? 145 : tv.category === 'sport' ? 120 : 75;
+      get().triggerWantedEvent(heatAmt, `Người dân báo án chiếm xe ${tv.name}!`, tv.x, tv.z);
+      s.showToast(`Đã chiếm xe ${tv.name}! Cẩn thận cảnh sát đang tuần tra.`, 3000);
+    },
+
+    clearWantedAtPolice: () => {
+      const s = get();
+      if (s.wanted.level === 0) {
+        s.showToast('Hồ sơ của bạn hiện đang trong sạch.', 2000);
+        return false;
+      }
+      const civLevel = computeFactionLevel(s.factions.civilian).level;
+      const discount = civLevel >= 4 ? 0.8 : 1;
+      const fee = Math.round(calculateJailFine(s.wanted.level, false) * 0.85 * discount);
+      if (!s.spendCash(fee, 'Đóng phạt trình diện tại Sở Cảnh Sát')) return false;
+      set({
+        wanted: {
+          ...s.wanted,
+          level: 0,
+          heat: 0,
+          isSpotted: false,
+          searchTimer: 0,
+          lastKnownX: null,
+          lastKnownZ: null,
+          arrestProgress: 0,
+          totalFinesPaid: s.wanted.totalFinesPaid + fee,
+        },
+        policeUnits: s.policeUnits.map((p) => ({
+          ...p,
+          aiState: 'return',
+          active: p.id === 'pol-car-3' ? false : p.active,
+        })),
+      });
+      s.showToast('Đã nộp phạt và xóa toàn bộ sao truy nã!', 2400);
+      return true;
+    },
+
+    executeArrest: () => {
+      const s = get();
+      const activeVeh = s.ownedVehicles.find((o) => o.vehicleId === s.activeVehicleId);
+      const hadStolen = Boolean(activeVeh?.isStolen);
+      const fine = calculateJailFine(s.wanted.level, hadStolen);
+      const actualPaid = Math.min(s.playerStats.money, fine);
+
+      // Transfer player cleanly to Police Station release sidewalk
+      playerRuntime.x = POLICE_JAIL_RELEASE_POS[0];
+      playerRuntime.z = POLICE_JAIL_RELEASE_POS[1];
+      playerRuntime.y = getGroundHeightAt(playerRuntime.x, playerRuntime.z);
+      playerRuntime.vx = 0;
+      playerRuntime.vz = 0;
+      playerRuntime.speed = 0;
+      playerRuntime.animState = 'idle';
+      audioSystem.setEngineRunning(false);
+
+      const updatedVehicles = hadStolen
+        ? s.ownedVehicles.map((o) =>
+            o.vehicleId === s.activeVehicleId ? { ...o, isImpounded: true } : o,
+          )
+        : s.ownedVehicles;
+
+      set({
+        isDriving: false,
+        activeTheft: null,
+        activeActivity: null,
+        activeModal: null,
+        playerStats: {
+          ...s.playerStats,
+          money: Math.max(0, s.playerStats.money - actualPaid),
+        },
+        transactions:
+          actualPaid > 0
+            ? [
+                {
+                  id: nextId('tx'),
+                  type: 'expense' as const,
+                  amount: actualPaid,
+                  description: 'Tiền phạt tạm giữ tại Sở Cảnh Sát',
+                  timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+                },
+                ...s.transactions,
+              ].slice(0, 40)
+            : s.transactions,
+        ownedVehicles: updatedVehicles,
+        stolenRecords: hadStolen
+          ? s.stolenRecords.map((r) =>
+              r.vehicleId === s.activeVehicleId ? { ...r, status: 'impounded' as const } : r,
+            )
+          : s.stolenRecords,
+        arrestOverlay: {
+          finePaid: actualPaid,
+          wantedLevelCleared: s.wanted.level,
+          impoundedVehicleName: hadStolen
+            ? VEHICLES_CATALOG.find((v) => v.id === s.activeVehicleId)?.name || 'Xe chiếm đoạt'
+            : null,
+          timestamp: Date.now(),
+        },
+        wanted: {
+          ...s.wanted,
+          level: 0,
+          heat: 0,
+          isSpotted: false,
+          searchTimer: 0,
+          lastKnownX: null,
+          lastKnownZ: null,
+          arrestProgress: 0,
+          timesArrested: s.wanted.timesArrested + 1,
+          totalFinesPaid: s.wanted.totalFinesPaid + actualPaid,
+        },
+        policeUnits: INITIAL_POLICE_UNITS.map((p) => ({
+          ...p,
+          patrolRoute: p.patrolRoute.map((wp) => [wp[0], wp[1]] as [number, number]),
+        })),
+      });
+    },
+
+    dismissArrestOverlay: () => set({ arrestOverlay: null }),
+
+    payImpoundFee: (vehicleId) => {
+      const s = get();
+      const targets = vehicleId
+        ? s.ownedVehicles.filter((o) => o.vehicleId === vehicleId && o.isImpounded)
+        : s.ownedVehicles.filter((o) => o.isImpounded);
+      if (targets.length === 0) {
+        s.showToast('Không có phương tiện nào đang bị tạm giữ.', 2000);
+        return false;
+      }
+      const fee = 350 * targets.length;
+      if (!s.spendCash(fee, 'Phí chuộc xe tạm giữ tại Sở Cảnh Sát')) return false;
+      const ids = new Set(targets.map((t) => t.vehicleId));
+      set({
+        ownedVehicles: s.ownedVehicles.map((o) =>
+          ids.has(o.vehicleId) ? { ...o, isImpounded: false, isStolen: false } : o,
+        ),
+        stolenRecords: s.stolenRecords.map((r) =>
+          ids.has(r.vehicleId) ? { ...r, status: 'cleared' as const } : r,
+        ),
+      });
+      s.showToast('Đã chuộc xe thành công! Bạn có thể gọi xe từ Gara.', 2400);
+      return true;
+    },
+
+    clearStolenFlag: (vehicleId) => {
+      const s = get();
+      const owned = s.ownedVehicles.find((o) => o.vehicleId === vehicleId);
+      if (!owned || !owned.isStolen) {
+        s.showToast('Xe này đã có giấy tờ hợp pháp.', 2000);
+        return false;
+      }
+      const uwLevel = computeFactionLevel(s.factions.underworld).level;
+      const fee = uwLevel >= 3 ? 480 : 650;
+      if (!s.spendCash(fee, 'Đổi biển số hợp pháp hóa phương tiện')) return false;
+      set({
+        ownedVehicles: s.ownedVehicles.map((o) =>
+          o.vehicleId === vehicleId ? { ...o, isStolen: false } : o,
+        ),
+        stolenRecords: s.stolenRecords.map((r) =>
+          r.vehicleId === vehicleId ? { ...r, status: 'cleared' as const } : r,
+        ),
+      });
+      s.showToast('Đã đổi biển số hợp pháp cho phương tiện!', 2400);
+      return true;
+    },
+
+    startActivity: (kind, defId) => {
+      const s = get();
+      if (kind === 'race') {
+        const def = STREET_RACES.find((r) => r.id === defId);
+        if (!def) return;
+        const start = def.checkpoints[0];
+        const nextCp = def.checkpoints[1] || start;
+        const activity: ActiveActivityState = {
+          kind: 'race',
+          defId: def.id,
+          title: def.title,
+          stage: 'countdown',
+          countdownSec: 3,
+          elapsedSec: 0,
+          timeLimitSec: def.timeLimitSec,
+          checkpointIdx: 1,
+          totalCheckpoints: def.checkpoints.length,
+          targetX: nextCp[0],
+          targetZ: nextCp[1],
+          targetLabel: `Trạm 1/${def.checkpoints.length}`,
+          rewardMoney: def.rewardMoney,
+          rewardXp: def.rewardXp,
+          raceRank: 1,
+          opponents: def.opponents.map((o, idx) => ({
+            name: o.name,
+            color: o.color,
+            category: o.category,
+            x: start[0] + (idx === 0 ? -2.8 : 2.8),
+            z: start[1] + 2,
+            yaw: Math.PI / 2,
+            cpIdx: 1,
+            speed: o.speed,
+            finished: false,
+          })),
+        };
+        set({
+          activeActivity: activity,
+          activeModal: null,
+          waypoint: { x: nextCp[0], z: nextCp[1], label: `Đua: ${def.title}` },
+        });
+        s.showToast(`Bắt đầu "${def.title}"! Tiến đến các vòng sáng kiểm soát.`, 2600);
+        return;
+      }
+      if (kind === 'taxi') {
+        const def = TAXI_FARES.find((t) => t.id === defId);
+        if (!def) return;
+        set({
+          activeActivity: {
+            kind: 'taxi',
+            defId: def.id,
+            title: `Taxi · ${def.passengerName}`,
+            stage: 'pickup',
+            countdownSec: 0,
+            elapsedSec: 0,
+            timeLimitSec: def.timeLimitSec,
+            checkpointIdx: 0,
+            totalCheckpoints: 2,
+            targetX: def.pickup[0],
+            targetZ: def.pickup[1],
+            targetLabel: `Đón khách: ${def.pickupLabel}`,
+            rewardMoney: def.rewardMoney,
+            rewardXp: def.rewardXp,
+          },
+          activeModal: null,
+          waypoint: { x: def.pickup[0], z: def.pickup[1], label: `Đón: ${def.passengerName}` },
+        });
+        s.showToast(`Cuốc Taxi mới! Hãy đón ${def.passengerName}.`, 2400);
+        return;
+      }
+      if (kind === 'delivery') {
+        const def = DELIVERY_JOBS.find((d) => d.id === defId);
+        if (!def) return;
+        set({
+          activeActivity: {
+            kind: 'delivery',
+            defId: def.id,
+            title: def.title,
+            stage: 'pickup',
+            countdownSec: 0,
+            elapsedSec: 0,
+            timeLimitSec: def.timeLimitSec,
+            checkpointIdx: 0,
+            totalCheckpoints: 2,
+            targetX: def.pickup[0],
+            targetZ: def.pickup[1],
+            targetLabel: `Lấy hàng: ${def.parcelLabel}`,
+            rewardMoney: def.rewardMoney,
+            rewardXp: def.rewardXp,
+          },
+          activeModal: null,
+          waypoint: { x: def.pickup[0], z: def.pickup[1], label: `Lấy: ${def.parcelLabel}` },
+        });
+        s.showToast(`Đã nhận đơn giao hàng "${def.title}"!`, 2400);
+        return;
+      }
+      if (kind === 'challenge') {
+        const def = DRIVING_CHALLENGES.find((c) => c.id === defId);
+        if (!def) return;
+        const first = def.checkpoints[0];
+        set({
+          activeActivity: {
+            kind: 'challenge',
+            defId: def.id,
+            title: def.title,
+            stage: 'active',
+            countdownSec: 0,
+            elapsedSec: 0,
+            timeLimitSec: def.timeLimitSec,
+            checkpointIdx: 0,
+            totalCheckpoints: def.checkpoints.length,
+            targetX: first[0],
+            targetZ: first[1],
+            targetLabel: `Mốc 1/${def.checkpoints.length}`,
+            rewardMoney: def.rewardMoney,
+            rewardXp: def.rewardXp,
+          },
+          activeModal: null,
+          waypoint: { x: first[0], z: first[1], label: def.title },
+        });
+        s.showToast(`Bắt đầu thử thách "${def.title}"!`, 2400);
+      }
+    },
+
+    cancelActivity: () => {
+      set({ activeActivity: null });
+      get().showToast('Đã hủy hoạt động hiện tại.', 1600);
+    },
+
+    collectItem: (collectibleId) => {
+      const s = get();
+      if (s.collectiblesFound.includes(collectibleId)) return;
+      const item = COLLECTIBLES_CATALOG.find((c) => c.id === collectibleId);
+      if (!item) return;
+      grantXpAndMoney(item.rewardMoney, item.rewardXp, `Thu thập: ${item.label}`);
+      set({ collectiblesFound: [...s.collectiblesFound, collectibleId] });
+      get().addFactionRep('civilian', 12);
+      audioSystem.playReward();
+      s.pushNotification(
+        'VẬT PHẨM KHÁM PHÁ!',
+        `${item.label} (${s.collectiblesFound.length + 1}/${COLLECTIBLES_CATALOG.length}) · +${item.rewardMoney} đ`,
+        'reward',
+      );
+    },
+
+    startCriminalMission: (missionId) => {
+      const s = get();
+      const def = CRIMINAL_MISSIONS.find((m) => m.id === missionId);
+      if (!def) return;
+      const prog = s.criminalMissions[missionId];
+      const uwLevel = computeFactionLevel(s.factions.underworld).level;
+      if (uwLevel < def.requiredUnderworldLevel) {
+        s.showToast(`Cần Uy tín Thế giới ngầm Cấp ${def.requiredUnderworldLevel}!`, 2400);
+        return;
+      }
+      if (prog && prog.cooldownUntilMs > Date.now()) {
+        s.showToast('Hợp đồng đang trong thời gian hồi, vui lòng thử lại sau.', 2200);
+        return;
+      }
+      const st = def.stages[0];
+      set({
+        criminalMissions: {
+          ...s.criminalMissions,
+          [missionId]: {
+            missionId,
+            status: 'active',
+            stageIdx: 0,
+            completions: prog?.completions ?? 0,
+            cooldownUntilMs: 0,
+          },
+        },
+        activeModal: null,
+        waypoint: st.type === 'reach' ? { x: st.x, z: st.z, label: st.label } : s.waypoint,
+      });
+      if (def.heatAdded > 0 && st.type === 'escape_wanted') {
+        get().triggerWantedEvent(def.heatAdded, `Hợp đồng ngầm: ${def.title}`);
+      }
+      s.pushNotification('HỢP ĐỒNG NGẦM', def.briefing, 'event');
+    },
+
+    abandonCriminalMission: (missionId) => {
+      const s = get();
+      const prog = s.criminalMissions[missionId];
+      if (!prog) return;
+      set({
+        criminalMissions: {
+          ...s.criminalMissions,
+          [missionId]: { ...prog, status: 'available', stageIdx: 0 },
+        },
+      });
+      s.showToast('Đã hủy hợp đồng ngầm.', 1600);
+    },
+
+    openLocation: (locationId) => {
+      const loc = CITY_LOCATIONS.find((l) => l.id === locationId);
+      if (!loc) return;
+      if (loc.kind === 'dealership') {
+        get().openDealership(null);
+        return;
+      }
+      if (loc.kind === 'shopping_mall') {
+        get().openModal('shop');
+        return;
+      }
+      set({ activeLocationId: locationId, activeModal: 'location_service' });
+    },
+
+    performLocationService: (locationId, serviceId) => {
+      const s = get();
+      const loc = CITY_LOCATIONS.find((l) => l.id === locationId);
+      if (!loc) return;
+      const srv = loc.services.find((sv) => sv.id === serviceId);
+      if (!srv) return;
+
+      if (serviceId === 'open_dealership') {
+        get().openDealership(null);
+        return;
+      }
+      if (serviceId === 'enter_showroom') {
+        get().enterShowroom();
+        return;
+      }
+      if (serviceId === 'open_shop') {
+        get().openModal('shop');
+        return;
+      }
+      if (serviceId === 'open_criminal') {
+        get().openModal('criminal');
+        return;
+      }
+      if (serviceId === 'start_taxi' || serviceId === 'start_race') {
+        get().openModal('activities');
+        return;
+      }
+      if (serviceId === 'clear_wanted') {
+        get().clearWantedAtPolice();
+        return;
+      }
+      if (serviceId === 'impound_release') {
+        get().payImpoundFee();
+        return;
+      }
+      if (serviceId === 'repair_vehicle') {
+        if (!s.activeVehicleId) {
+          s.showToast('Bạn chưa có xe để sửa chữa.', 2000);
+          return;
+        }
+        get().repairVehicle(s.activeVehicleId);
+        return;
+      }
+      if (serviceId === 'clear_stolen') {
+        if (!s.activeVehicleId) {
+          s.showToast('Bạn chưa chọn phương tiện.', 2000);
+          return;
+        }
+        get().clearStolenFlag(s.activeVehicleId);
+        return;
+      }
+      if (serviceId === 'refuel_vehicle') {
+        if (!s.activeVehicleId) {
+          s.showToast('Bạn chưa có xe để tiếp nhiên liệu.', 2000);
+          return;
+        }
+        get().refuelVehicle(s.activeVehicleId);
+        return;
+      }
+
+      if (srv.cost > 0 && !s.spendCash(srv.cost, `${loc.name}: ${srv.label}`)) return;
+      if (serviceId === 'eat_meal') {
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            hunger: Math.min(100, st.playerStats.hunger + 55),
+            health: Math.min(100, st.playerStats.health + 25),
+            energy: Math.min(100, st.playerStats.energy + 15),
+          },
+        }));
+        s.showToast('Bữa ăn tuyệt vời! Đã hồi phục thể lực.', 2200);
+      } else if (serviceId === 'gym_workout') {
+        grantXpAndMoney(0, 40, 'Tập luyện tại Gym');
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            health: Math.min(100, st.playerStats.health + 35),
+            energy: Math.max(10, st.playerStats.energy - 15),
+          },
+        }));
+        get().addFactionRep('civilian', 8);
+        s.showToast('Tập luyện hoàn tất! +40 XP & +35 Sức khỏe.', 2200);
+      } else if (serviceId === 'club_relax') {
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            energy: Math.min(100, st.playerStats.energy + 45),
+          },
+        }));
+        get().addFactionRep('underworld', 20);
+        s.showToast('Đã kết nối thêm mối quan hệ Thế giới ngầm (+20).', 2200);
+      } else if (serviceId === 'watch_movie') {
+        grantXpAndMoney(0, 25, 'Xem phim tại StarCine');
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            energy: Math.min(100, st.playerStats.energy + 50),
+          },
+        }));
+        get().addFactionRep('civilian', 15);
+        s.showToast('Bộ phim thật tuyệt vời! +50 Năng lượng & +25 XP.', 2200);
+      } else if (serviceId === 'buy_snack') {
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            hunger: Math.min(100, st.playerStats.hunger + 35),
+            energy: Math.min(100, st.playerStats.energy + 25),
+          },
+        }));
+        s.showToast('Đã dùng combo đồ ăn nhanh & nước tăng lực!', 2000);
+      } else if (serviceId === 'buy_medkit') {
+        set((st) => ({
+          playerStats: {
+            ...st.playerStats,
+            health: Math.min(100, st.playerStats.health + 55),
+          },
+        }));
+        s.showToast('Đã sử dụng bộ sơ cứu! +55 Sức khỏe.', 2000);
+      }
+    },
+
+    stepSandbox: (dt) => {
+      const s = get();
+      if (s.gamePhase !== 'playing' || s.viewMode !== 'play' || s.activeModal || s.inShowroomInterior) {
+        return;
+      }
+
+      const px = playerRuntime.x;
+      const pz = playerRuntime.z;
+      const pSpeed = s.isDriving ? Math.abs(vehicleRuntime.speed) : playerRuntime.speed;
+
+      // 1. Vehicle theft progress check
+      if (s.activeTheft) {
+        if (playerRuntime.speed > 2.2) {
+          set({ activeTheft: null });
+          s.showToast('Đã hủy mở khóa xe.', 1200);
+        } else {
+          const nextElapsed = s.activeTheft.elapsed + dt;
+          if (nextElapsed >= s.activeTheft.duration) {
+            get().completeTheft(s.activeTheft.trafficId);
+          } else {
+            set({ activeTheft: { ...s.activeTheft, elapsed: nextElapsed } });
+          }
+        }
+      }
+
+      // 2. Police AI + LOS Wanted + Arrest Check
+      let anySpotted = false;
+      const nextPolice = s.policeUnits.map((unit) => {
+        if (!unit.active) return unit;
+        const res = stepPoliceUnitAI(unit, px, pz, s.wanted, dt);
+        if (res.seesPlayer) anySpotted = true;
+        return res.unit;
+      });
+      let nextWanted = stepWantedSystem(s.wanted, px, pz, anySpotted, dt);
+      const arrest = stepArrestMeter(nextWanted, nextPolice, px, pz, pSpeed, dt);
+      nextWanted = { ...nextWanted, arrestProgress: arrest.arrestProgress };
+      if (arrest.busted) {
+        get().executeArrest();
+        return;
+      }
+
+      // 3. Auto-collect world collectibles on close proximity
+      let nextCollectibles = s.collectiblesFound;
+      for (const col of COLLECTIBLES_CATALOG) {
+        if (!nextCollectibles.includes(col.id) && Math.hypot(px - col.x, pz - col.z) < 2.6) {
+          get().collectItem(col.id);
+          nextCollectibles = get().collectiblesFound;
+        }
+      }
+
+      // 4. Street Activity Loop (Race / Taxi / Delivery / Challenge)
+      let nextActivity = s.activeActivity;
+      let nextCompleted = s.completedActivities;
+      if (nextActivity) {
+        if (nextActivity.stage === 'countdown') {
+          const cd = nextActivity.countdownSec - dt;
+          nextActivity =
+            cd <= 0
+              ? { ...nextActivity, stage: 'active', countdownSec: 0 }
+              : { ...nextActivity, countdownSec: cd };
+        } else {
+          const elapsed = nextActivity.elapsedSec + dt;
+          if (elapsed >= nextActivity.timeLimitSec) {
+            s.showToast(`Hết giờ "${nextActivity.title}"! Thử lại nhé.`, 2600);
+            nextActivity = null;
+          } else {
+            nextActivity = { ...nextActivity, elapsedSec: elapsed };
+            if (nextActivity.kind === 'race') {
+              const def = STREET_RACES.find((r) => r.id === nextActivity!.defId);
+              if (def) {
+                nextActivity = stepRaceOpponents(nextActivity, def.checkpoints, px, pz, dt);
+                const d = Math.hypot(px - nextActivity.targetX, pz - nextActivity.targetZ);
+                if (d < 6.0) {
+                  if (nextActivity.checkpointIdx + 1 >= def.checkpoints.length) {
+                    const rankBonus = nextActivity.raceRank === 1 ? 1 : nextActivity.raceRank === 2 ? 0.75 : 0.5;
+                    const money = Math.round(def.rewardMoney * rankBonus);
+                    grantXpAndMoney(money, def.rewardXp, `Đua xe Hạng ${nextActivity.raceRank}: ${def.title}`);
+                    get().addFactionRep('racing', def.repDelta);
+                    s.pushNotification(
+                      `HOÀN THÀNH HẠNG ${nextActivity.raceRank}/3!`,
+                      `${def.title} · +${money} đ · +${def.rewardXp} XP`,
+                      'reward',
+                    );
+                    nextCompleted = Array.from(new Set([...nextCompleted, def.id]));
+                    nextActivity = null;
+                  } else {
+                    const ni = nextActivity.checkpointIdx + 1;
+                    const ncp = def.checkpoints[ni];
+                    nextActivity = {
+                      ...nextActivity,
+                      checkpointIdx: ni,
+                      targetX: ncp[0],
+                      targetZ: ncp[1],
+                      targetLabel: `Trạm ${ni}/${def.checkpoints.length}`,
+                    };
+                    set({ waypoint: { x: ncp[0], z: ncp[1], label: `Trạm ${ni}/${def.checkpoints.length}` } });
+                    audioSystem.playInteract();
+                  }
+                }
+              }
+            } else if (nextActivity.kind === 'taxi' || nextActivity.kind === 'delivery') {
+              const d = Math.hypot(px - nextActivity.targetX, pz - nextActivity.targetZ);
+              if (d < 5.5) {
+                if (nextActivity.stage === 'pickup') {
+                  const dropDef =
+                    nextActivity.kind === 'taxi'
+                      ? TAXI_FARES.find((t) => t.id === nextActivity!.defId)
+                      : DELIVERY_JOBS.find((t) => t.id === nextActivity!.defId);
+                  if (dropDef) {
+                    nextActivity = {
+                      ...nextActivity,
+                      stage: 'active',
+                      checkpointIdx: 1,
+                      targetX: dropDef.dropoff[0],
+                      targetZ: dropDef.dropoff[1],
+                      targetLabel: `Trả tại: ${dropDef.dropoffLabel}`,
+                    };
+                    set({ waypoint: { x: dropDef.dropoff[0], z: dropDef.dropoff[1], label: dropDef.dropoffLabel } });
+                    s.showToast(
+                      nextActivity.kind === 'taxi'
+                        ? 'Đã đón khách! Hãy đưa khách đến điểm hẹn.'
+                        : 'Đã lấy kiện hàng! Giao ngay trước khi hết giờ.',
+                      2400,
+                    );
+                    audioSystem.playInteract();
+                  }
+                } else {
+                  const speedBonus = elapsed < nextActivity.timeLimitSec * 0.65 ? 1.2 : 1;
+                  const money = Math.round(nextActivity.rewardMoney * speedBonus);
+                  grantXpAndMoney(money, nextActivity.rewardXp, nextActivity.title);
+                  get().addFactionRep('civilian', 20);
+                  s.pushNotification('HOÀN THÀNH CÔNG VIỆC!', `${nextActivity.title} · +${money} đ`, 'reward');
+                  nextCompleted = Array.from(new Set([...nextCompleted, nextActivity.defId]));
+                  nextActivity = null;
+                }
+              }
+            } else if (nextActivity.kind === 'challenge') {
+              const def = DRIVING_CHALLENGES.find((c) => c.id === nextActivity!.defId);
+              if (def) {
+                const d = Math.hypot(px - nextActivity.targetX, pz - nextActivity.targetZ);
+                const parkedOk = def.kind !== 'parking' || pSpeed < 2.0;
+                if (d < 5.5 && parkedOk) {
+                  if (nextActivity.checkpointIdx + 1 >= def.checkpoints.length) {
+                    grantXpAndMoney(def.rewardMoney, def.rewardXp, def.title);
+                    get().addFactionRep('racing', 28);
+                    s.pushNotification('THỬ THÁCH HOÀN TẤT!', `${def.title} · +${def.rewardMoney} đ`, 'reward');
+                    nextCompleted = Array.from(new Set([...nextCompleted, def.id]));
+                    nextActivity = null;
+                  } else {
+                    const ni = nextActivity.checkpointIdx + 1;
+                    const ncp = def.checkpoints[ni];
+                    nextActivity = {
+                      ...nextActivity,
+                      checkpointIdx: ni,
+                      targetX: ncp[0],
+                      targetZ: ncp[1],
+                      targetLabel: `Mốc ${ni + 1}/${def.checkpoints.length}`,
+                    };
+                    set({ waypoint: { x: ncp[0], z: ncp[1], label: `Mốc ${ni + 1}` } });
+                    audioSystem.playInteract();
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 5. Criminal Mission Stage Progress
+      let nextMissions = s.criminalMissions;
+      for (const def of CRIMINAL_MISSIONS) {
+        const prog = nextMissions[def.id];
+        if (!prog || prog.status !== 'active') continue;
+        const st = def.stages[prog.stageIdx];
+        if (!st) continue;
+        const done =
+          st.type === 'escape_wanted'
+            ? nextWanted.level === 0
+            : Math.hypot(px - st.x, pz - st.z) <= st.radius;
+        if (done) {
+          if (prog.stageIdx + 1 >= def.stages.length) {
+            grantXpAndMoney(def.rewardMoney, def.rewardXp, `Hợp đồng ngầm: ${def.title}`);
+            get().addFactionRep('underworld', def.underworldRep);
+            s.pushNotification(
+              'HỢP ĐỒNG HOÀN TẤT!',
+              `${def.title} · +${def.rewardMoney} đ · +${def.underworldRep} Ngầm`,
+              'reward',
+            );
+            nextMissions = {
+              ...nextMissions,
+              [def.id]: {
+                ...prog,
+                status: 'completed',
+                stageIdx: 0,
+                completions: prog.completions + 1,
+                cooldownUntilMs: Date.now() + def.cooldownSec * 1000,
+              },
+            };
+          } else {
+            const ni = prog.stageIdx + 1;
+            const ns = def.stages[ni];
+            nextMissions = {
+              ...nextMissions,
+              [def.id]: { ...prog, stageIdx: ni },
+            };
+            if (ns.type === 'reach') {
+              set({ waypoint: { x: ns.x, z: ns.z, label: ns.label } });
+            } else if (def.heatAdded > 0) {
+              nextWanted = addWantedHeat(nextWanted, def.heatAdded * 0.5, def.title, px, pz);
+            }
+            s.showToast(`Giai đoạn tiếp theo: ${ns.label}`, 2400);
+          }
+        }
+      }
+
+      set({
+        policeUnits: nextPolice,
+        wanted: nextWanted,
+        activeActivity: nextActivity,
+        completedActivities: nextCompleted,
+        criminalMissions: nextMissions,
+      });
+    },
   };
 });
 

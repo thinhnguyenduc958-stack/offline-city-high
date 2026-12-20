@@ -15,6 +15,12 @@ import type {
   WeatherType,
   WorldEvent,
 } from '../types/gameTypes';
+import type {
+  CriminalMissionProgress,
+  FactionReputationState,
+  StolenVehicleRecord,
+  WantedState,
+} from '../types/sandboxTypes';
 
 export type SaveSlotId = 'autosave' | 'slot-1' | 'slot-2' | 'slot-3';
 export const SAVE_SLOTS: SaveSlotId[] = ['autosave', 'slot-1', 'slot-2', 'slot-3'];
@@ -23,7 +29,7 @@ const LEGACY_V1_KEY = 'office-life-open-world-save-v1';
 const SLOT_PREFIX = 'office-life-open-world-save-v2-';
 
 export interface SaveSlotDataV2 {
-  version: 2;
+  version: 2 | 3;
   slotId: SaveSlotId;
   savedAt: string;
   player: {
@@ -54,6 +60,14 @@ export interface SaveSlotDataV2 {
   weather: WeatherType;
   gameTimeMinutes: number;
   settings: GameSettings;
+  // V3 GTA Sandbox optional fields (safe backward-compatible migration from V2)
+  wanted?: WantedState;
+  stolenRecords?: StolenVehicleRecord[];
+  completedActivities?: string[];
+  collectiblesFound?: string[];
+  criminalMissions?: Record<string, CriminalMissionProgress>;
+  factions?: FactionReputationState;
+  vehicleLastPos?: { x: number; z: number; yaw: number } | null;
 }
 
 export interface SaveSlotSummary {
@@ -83,7 +97,7 @@ export function isValidSaveV2(data: unknown): data is SaveSlotDataV2 {
   if (!data || typeof data !== 'object') return false;
   const d = data as Partial<SaveSlotDataV2>;
   return (
-    d.version === 2 &&
+    (d.version === 2 || d.version === 3) &&
     typeof d.savedAt === 'string' &&
     Boolean(d.player && Number.isFinite(d.player.x) && Number.isFinite(d.player.z)) &&
     Boolean(d.stats && Number.isFinite(d.stats.money) && Number.isFinite(d.stats.level)) &&

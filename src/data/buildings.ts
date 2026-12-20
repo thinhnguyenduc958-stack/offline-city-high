@@ -226,6 +226,28 @@ export const BUILDINGS: BuildingData[] = [
     },
     futureActions: ['Đặt đồ uống', 'Đặt khu làm việc chung', 'Lịch sự kiện acoustic'],
   },
+  {
+    id: 'auto_dealership_01',
+    name: 'AUTO SHOWROOM',
+    districtId: 'commercial',
+    type: 'Showroom ô tô',
+    description:
+      'Đại lý ô tô hiện đại bậc nhất Khu Thương Mại với mặt dựng kính toàn cảnh, khu trưng bày 5 dòng xe sang trọng, nhân viên tư vấn chuyên nghiệp và bãi giao xe trực tiếp bên cạnh.',
+    variant: 'auto_dealership',
+    position: [-38.5, 0, 26.2],
+    rotationY: 0,
+    footprint: [16, 6.8],
+    height: 6.4,
+    accentColor: '#0ea5e9',
+    stats: {
+      floors: 1,
+      capacity: 120,
+      areaSqm: 1480,
+      energyKw: 210,
+      yearBuilt: 2025,
+    },
+    futureActions: ['Xem danh sách xe', 'Lái thử & Nhận xe', 'Dịch vụ bảo dưỡng'],
+  },
 
   // D. RESIDENTIAL DISTRICT — Khu Dân Cư (Blocks (0,36) and (36,36))
   {
